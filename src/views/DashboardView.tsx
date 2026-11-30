@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -8,12 +8,19 @@ import {
   LogOut,
   Play,
 } from 'lucide-react';
-import ProgressSummary from '../components/ProgressSummary.jsx';
-import { getExercises } from '../services/api.js';
+import ProgressSummary from '../components/ProgressSummary.tsx';
+import { getExercises } from '../services/api.ts';
+import type {
+  Exercise,
+  ProgressResponse,
+  Session,
+  StudentProfile,
+  User,
+} from '../types/index.ts';
 import {
   getDifficultyBadgeClasses,
   getExerciseKindMeta,
-} from '../utils/badgeStyles.js';
+} from '../utils/badgeStyles.ts';
 
 const TOPICS = [
   'Loops & Ranges',
@@ -28,6 +35,18 @@ const DIFFICULTIES = [
   { value: '3', label: 'Level 3' },
 ];
 
+export interface DashboardViewProps {
+  user: User | null;
+  profile: StudentProfile | null;
+  progress: ProgressResponse;
+  allExercisesCount: number;
+  activeSession: Session | null;
+  onStartSession: () => void;
+  onOpenExercise: (exercise: Exercise) => void;
+  onLogout: () => void;
+  isStartingSession: boolean;
+}
+
 export default function DashboardView({
   user,
   profile,
@@ -38,10 +57,10 @@ export default function DashboardView({
   onOpenExercise,
   onLogout,
   isStartingSession,
-}) {
+}: DashboardViewProps) {
   const [selectedTopic, setSelectedTopic] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState('');
-  const [exercises, setExercises] = useState([]);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [isLoadingExercises, setIsLoadingExercises] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -60,9 +79,11 @@ export default function DashboardView({
           setIsLoadingExercises(false);
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!cancelled) {
-          setLoadError(err?.message || 'Unable to load exercises.');
+          setLoadError(
+            err instanceof Error && err.message ? err.message : 'Unable to load exercises.'
+          );
           setIsLoadingExercises(false);
         }
       });

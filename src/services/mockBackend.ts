@@ -1,53 +1,59 @@
-export const ExerciseKind = Object.freeze({
-  CODE_QUIZ: 'CODE_QUIZ',
-  GUIDED_COMPLETION: 'GUIDED_COMPLETION',
-});
+import {
+  AdaptationAction,
+  AttemptOutcome,
+  COOLDOWN_MS,
+  EventKind,
+  EventSource,
+  EventStatus,
+  ExerciseKind,
+  LATENCY_MODES,
+  POLICY_VERSION,
+  SessionStatus,
+  type AdaptationDecision,
+  type ApiErrorPayload,
+  type AttemptAnswer,
+  type AuthResponse,
+  type AuthoritativeDecisionRecord,
+  type ClosedSessionResponse,
+  type CreateTelemetryEventRequest,
+  type Exercise,
+  type ExerciseOption,
+  type ExerciseQueryParams,
+  type ExerciseSlot,
+  type Hint,
+  type LatencyModeKey,
+  type LearningEventDetail,
+  type LearningEventSummary,
+  type LoginCredentials,
+  type LogoutResponse,
+  type ProgressEntry,
+  type ProgressResponse,
+  type Session,
+  type SimulationSnapshot,
+  type StudentProfile,
+  type SubmitAttemptRequest,
+  type SubmitAttemptResponse,
+  type User,
+} from '../types/index.ts';
 
-export const SessionStatus = Object.freeze({
-  ACTIVE: 'ACTIVE',
-  CLOSED: 'CLOSED',
-});
-
-export const AttemptOutcome = Object.freeze({
-  CORRECT: 'CORRECT',
-  INCORRECT: 'INCORRECT',
-});
-
-export const EventKind = Object.freeze({
-  ATTEMPT_CORRECT: 'ATTEMPT_CORRECT',
-  ATTEMPT_INCORRECT: 'ATTEMPT_INCORRECT',
-  HINT_REQUESTED: 'HINT_REQUESTED',
-});
-
-export const EventSource = Object.freeze({
-  SERVER: 'SERVER',
-  CLIENT: 'CLIENT',
-});
-
-export const EventStatus = Object.freeze({
-  PENDING: 'PENDING',
-  PROCESSED: 'PROCESSED',
-  FAILED: 'FAILED',
-});
-
-export const AdaptationAction = Object.freeze({
-  NO_CHANGE: 'NO_CHANGE',
-  SHOW_HINT: 'SHOW_HINT',
-  LOWER_DIFFICULTY: 'LOWER_DIFFICULTY',
-  RAISE_DIFFICULTY: 'RAISE_DIFFICULTY',
-});
-
-export const POLICY_VERSION = 'v1.0';
-export const COOLDOWN_MS = 120_000;
-
-export const LATENCY_MODES = Object.freeze({
-  normal: { key: 'normal', label: 'Normal (1.2s)', ms: 1200 },
-  slow: { key: 'slow', label: 'Slow (4.0s)', ms: 4000 },
-  outage: { key: 'outage', label: 'Simulated Outage (>16s)', ms: 18000 },
-});
+export {
+  ExerciseKind,
+  SessionStatus,
+  AttemptOutcome,
+  EventKind,
+  EventSource,
+  EventStatus,
+  AdaptationAction,
+  POLICY_VERSION,
+  COOLDOWN_MS,
+  LATENCY_MODES,
+};
 
 export class MockApiError extends Error {
-  constructor(status, message, data = null) {
+  status: number;
+  data: ApiErrorPayload | null;
+
+  constructor(status: number, message: string, data: ApiErrorPayload | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -55,15 +61,118 @@ export class MockApiError extends Error {
   }
 }
 
+interface CodeQuizAnswerSpec {
+  correct_option_id: string;
+  correct_feedback: string;
+  incorrect_feedback: Record<string, string>;
+}
+
+interface GuidedCompletionAnswerSpec {
+  accepted_slots: Record<string, string[]>;
+  correct_feedback: string;
+  incorrect_feedback: string;
+}
+
+interface SeededExerciseBase {
+  id: string;
+  title: string;
+  topic: string;
+  difficulty: number;
+  prompt: string;
+  code_snippet: string;
+  base_xp: number;
+  is_active: boolean;
+  hints: Hint[];
+}
+
+interface CodeQuizSeededExercise extends SeededExerciseBase {
+  kind: typeof ExerciseKind.CODE_QUIZ;
+  options: ExerciseOption[];
+  slots: null;
+  answer_spec: CodeQuizAnswerSpec;
+}
+
+interface GuidedCompletionSeededExercise extends SeededExerciseBase {
+  kind: typeof ExerciseKind.GUIDED_COMPLETION;
+  options: null;
+  slots: ExerciseSlot[];
+  answer_spec: GuidedCompletionAnswerSpec;
+}
+
+type SeededExercise = CodeQuizSeededExercise | GuidedCompletionSeededExercise;
+
+interface MockSession extends Session {
+  sequence_counter: number;
+  last_difficulty_change_at: number | null;
+  releasedHintsByExercise: Map<string, string[]>;
+  consecutiveIncorrectSinceDiffChange: Map<string, number>;
+  consecutiveIncorrectSinceHint: Map<string, number>;
+  cleanStreakExerciseIds: Set<string>;
+  taintedExercisesInEpoch: Set<string>;
+  decisions: AuthoritativeDecisionRecord[];
+}
+
+interface MockLearningEvent extends LearningEventDetail {
+  ready_at: number;
+}
+
+interface StoredAttemptRecord {
+  signature: string;
+  response: SubmitAttemptResponse;
+}
+
+interface StoredEventRecord {
+  signature: string;
+  event: MockLearningEvent;
+}
+
+interface MockBackendState {
+  authenticated: boolean;
+  user: User;
+  profile: StudentProfile;
+  latencyMode: LatencyModeKey;
+  totalXp: number;
+  completedExerciseIds: Set<string>;
+  progress: ProgressEntry[];
+  sessions: Map<string, MockSession>;
+  attemptsByKey: Map<string, StoredAttemptRecord>;
+  eventsByKey: Map<string, StoredEventRecord>;
+  eventsById: Map<string, MockLearningEvent>;
+  latestEventId: string | null;
+  latestDecision: AdaptationDecision | null;
+}
+
+export interface CreateMockBackendOptions {
+  now?: () => number;
+  initialLatencyMode?: LatencyModeKey;
+}
+
+export interface MockBackend {
+  login: (credentials: LoginCredentials) => AuthResponse;
+  logout: () => LogoutResponse;
+  getMe: () => AuthResponse;
+  getProgress: () => ProgressResponse;
+  getExercises: (params?: ExerciseQueryParams) => Exercise[];
+  getExercise: (id: string) => Exercise;
+  createSession: () => Session;
+  closeSession: (sessionId: string) => ClosedSessionResponse;
+  submitAttempt: (payload: SubmitAttemptRequest) => SubmitAttemptResponse;
+  createTelemetryEvent: (payload: CreateTelemetryEventRequest) => LearningEventSummary;
+  getTelemetryEvent: (eventId: string) => LearningEventDetail;
+  setLatencyMode: (mode: LatencyModeKey) => LatencyModeKey;
+  fastForwardCooldown: (sessionId?: string | null) => boolean;
+  getSimulationSnapshot: (activeSessionId?: string | null) => SimulationSnapshot;
+}
+
 let uuidCounter = 0;
-function makeId(prefix = 'id') {
+function makeId(prefix = 'id'): string {
   uuidCounter += 1;
   const rand = Math.random().toString(16).slice(2, 10);
   const ts = Date.now().toString(16);
   return `${prefix}-${ts}-${uuidCounter.toString(16)}-${rand}`;
 }
 
-function normalizeSlotValue(val) {
+function normalizeSlotValue(val: unknown): string {
   return String(val ?? '')
     .trim()
     .replace(/\s+/g, ' ')
@@ -78,22 +187,29 @@ function normalizeSlotValue(val) {
     .replace(/\s*%\s*/g, ' % ');
 }
 
-function stableStringify(value) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
+    return JSON.stringify(value) ?? 'undefined';
   }
   if (Array.isArray(value)) {
     return `[${value.map(stableStringify).join(',')}]`;
   }
-  const keys = Object.keys(value).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+  if (isPlainObject(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }
 
 /**
  * Authoritative seeded exercise bank (9 exercises: 3 per difficulty level 1, 2, 3).
  * `answer_spec` and `hints` are strictly server-side and NEVER returned by public endpoints.
  */
-const SEEDED_EXERCISES = [
+const SEEDED_EXERCISES: SeededExercise[] = [
   // ======================== LEVEL 1 (base_xp: 50) ========================
   {
     id: 'ex-l1-loops-boundary',
@@ -530,7 +646,7 @@ const SEEDED_EXERCISES = [
   },
 ];
 
-function toPublicExercise(ex) {
+function toPublicExercise(ex: SeededExercise): Exercise {
   return {
     id: ex.id,
     title: ex.title,
@@ -546,9 +662,13 @@ function toPublicExercise(ex) {
   };
 }
 
-function evaluateAnswer(exercise, answer) {
+function evaluateAnswer(
+  exercise: SeededExercise,
+  answer: AttemptAnswer
+): { outcome: AttemptOutcome; feedback: string } {
   if (exercise.kind === ExerciseKind.CODE_QUIZ) {
-    const selectedId = answer?.selected_option_id;
+    const selectedId =
+      answer && 'selected_option_id' in answer ? answer.selected_option_id : undefined;
     if (!selectedId) {
       throw new MockApiError(400, 'Please select an option before submitting.');
     }
@@ -564,7 +684,7 @@ function evaluateAnswer(exercise, answer) {
   }
 
   if (exercise.kind === ExerciseKind.GUIDED_COMPLETION) {
-    const submittedSlots = answer?.slots || {};
+    const submittedSlots = answer && 'slots' in answer ? answer.slots : {};
     const accepted = exercise.answer_spec.accepted_slots;
     const slotIds = Object.keys(accepted);
 
@@ -574,7 +694,7 @@ function evaluateAnswer(exercise, answer) {
       }
     }
 
-    const mismatchedSlots = [];
+    const mismatchedSlots: string[] = [];
     for (const slotId of slotIds) {
       const normalized = normalizeSlotValue(submittedSlots[slotId]);
       const allowed = accepted[slotId].map(normalizeSlotValue);
@@ -599,13 +719,13 @@ function evaluateAnswer(exercise, answer) {
     };
   }
 
-  throw new MockApiError(400, `Unsupported exercise kind: ${exercise.kind}`);
+  throw new MockApiError(400, 'Unsupported exercise kind.');
 }
 
-export function createMockBackend(options = {}) {
+export function createMockBackend(options: CreateMockBackendOptions = {}): MockBackend {
   const getNow = options.now || (() => Date.now());
 
-  const state = {
+  const state: MockBackendState = {
     authenticated: false,
     user: {
       id: 'user-demo-001',
@@ -628,17 +748,17 @@ export function createMockBackend(options = {}) {
     latestDecision: null,
   };
 
-  function requireAuth() {
+  function requireAuth(): void {
     if (!state.authenticated) {
       throw new MockApiError(401, 'Authentication credentials were not provided.');
     }
   }
 
-  function getLatencyMs() {
+  function getLatencyMs(): number {
     return (LATENCY_MODES[state.latencyMode] || LATENCY_MODES.normal).ms;
   }
 
-  function findExerciseOrThrow(exerciseId) {
+  function findExerciseOrThrow(exerciseId: string): SeededExercise {
     const ex = SEEDED_EXERCISES.find((e) => e.id === exerciseId && e.is_active);
     if (!ex) {
       throw new MockApiError(404, `Exercise "${exerciseId}" was not found.`);
@@ -646,7 +766,7 @@ export function createMockBackend(options = {}) {
     return ex;
   }
 
-  function findSessionOrThrow(sessionId) {
+  function findSessionOrThrow(sessionId: string): MockSession {
     const session = state.sessions.get(sessionId);
     if (!session) {
       throw new MockApiError(404, `Session "${sessionId}" was not found.`);
@@ -654,7 +774,7 @@ export function createMockBackend(options = {}) {
     return session;
   }
 
-  function pickRecommendedExerciseId(targetDifficulty, excludeExerciseId) {
+  function pickRecommendedExerciseId(targetDifficulty: number, excludeExerciseId: string): string | null {
     const candidates = SEEDED_EXERCISES.filter(
       (ex) => ex.is_active && ex.difficulty === targetDifficulty && ex.id !== excludeExerciseId
     );
@@ -663,20 +783,20 @@ export function createMockBackend(options = {}) {
     return candidates[0]?.id || null;
   }
 
-  function hasCompatibleExerciseAtDifficulty(difficulty, excludeExerciseId) {
+  function hasCompatibleExerciseAtDifficulty(difficulty: number, excludeExerciseId: string): boolean {
     return SEEDED_EXERCISES.some(
       (ex) => ex.is_active && ex.difficulty === difficulty && ex.id !== excludeExerciseId
     );
   }
 
-  function isCooldownExpired(session, nowMs) {
+  function isCooldownExpired(session: MockSession, nowMs: number): boolean {
     if (session.last_difficulty_change_at === null) {
       return true;
     }
     return nowMs - session.last_difficulty_change_at >= COOLDOWN_MS;
   }
 
-  function getCooldownRemainingSeconds(session, nowMs) {
+  function getCooldownRemainingSeconds(session: MockSession, nowMs: number): number {
     if (session.last_difficulty_change_at === null) return 0;
     const remaining = COOLDOWN_MS - (nowMs - session.last_difficulty_change_at);
     return remaining > 0 ? Math.ceil(remaining / 1000) : 0;
@@ -686,9 +806,13 @@ export function createMockBackend(options = {}) {
    * Deterministic rule engine R0–R4 (policy_version: "v1.0").
    * Invoked asynchronously by the simulated worker when an event reaches ready_at.
    */
-  function evaluateAdaptationRules(event) {
+  function evaluateAdaptationRules(event: MockLearningEvent): MockLearningEvent {
     const session = state.sessions.get(event.session_id);
     const exercise = SEEDED_EXERCISES.find((e) => e.id === event.exercise_id);
+    if (!session || !exercise) {
+      throw new MockApiError(404, 'Session or exercise not found for telemetry event.');
+    }
+
     const nowMs = getNow();
     const nowIso = new Date(nowMs).toISOString();
 
@@ -699,7 +823,7 @@ export function createMockBackend(options = {}) {
       .sort((a, b) => a.order - b.order)
       .find((h) => !releasedHintIds.includes(h.id));
 
-    let decision = null;
+    let decision: AdaptationDecision;
 
     if (event.kind === EventKind.HINT_REQUESTED) {
       // Mark exercise as having used hints for the current difficulty epoch (affects R4 clean streak)
@@ -861,7 +985,8 @@ export function createMockBackend(options = {}) {
           created_at: nowIso,
         };
       }
-    } else if (event.kind === EventKind.ATTEMPT_CORRECT) {
+    } else {
+      // EventKind.ATTEMPT_CORRECT
       // Correct answer resets both consecutive error counters for this exercise
       session.consecutiveIncorrectSinceDiffChange.set(exercise.id, 0);
       session.consecutiveIncorrectSinceHint.set(exercise.id, 0);
@@ -908,7 +1033,7 @@ export function createMockBackend(options = {}) {
           created_at: nowIso,
         };
       } else {
-        let reason;
+        let reason: string;
         if (prevDiff >= 3) {
           reason = 'Correct attempt recorded at maximum target difficulty (Level 3).';
         } else if (cleanCount >= 3 && !cooldownReady) {
@@ -957,7 +1082,7 @@ export function createMockBackend(options = {}) {
     return event;
   }
 
-  function processDueEvents() {
+  function processDueEvents(): void {
     const nowMs = getNow();
     const pendingEvents = Array.from(state.eventsById.values())
       .filter((ev) => ev.status === EventStatus.PENDING && nowMs >= ev.ready_at)
@@ -968,7 +1093,7 @@ export function createMockBackend(options = {}) {
     }
   }
 
-  function finalizeSessionPendingEvents(sessionId) {
+  function finalizeSessionPendingEvents(sessionId: string): void {
     const pendingEvents = Array.from(state.eventsById.values())
       .filter((ev) => ev.session_id === sessionId && ev.status === EventStatus.PENDING)
       .sort((a, b) => a.sequence_number - b.sequence_number);
@@ -978,7 +1103,7 @@ export function createMockBackend(options = {}) {
     }
   }
 
-  function serializeEvent(event) {
+  function serializeEvent(event: MockLearningEvent): LearningEventSummary {
     return {
       id: event.id,
       session_id: event.session_id,
@@ -990,7 +1115,7 @@ export function createMockBackend(options = {}) {
     };
   }
 
-  function serializeEventDetail(event) {
+  function serializeEventDetail(event: MockLearningEvent): LearningEventDetail {
     return {
       ...serializeEvent(event),
       received_at: event.received_at,
@@ -999,7 +1124,7 @@ export function createMockBackend(options = {}) {
     };
   }
 
-  function serializeSession(session) {
+  function serializeSession(session: MockSession): Session {
     return {
       id: session.id,
       status: session.status,
@@ -1012,7 +1137,7 @@ export function createMockBackend(options = {}) {
 
   return {
     // 1. POST /api/v1/accounts/login/
-    login({ username, password }) {
+    login({ username, password }: LoginCredentials): AuthResponse {
       const cleanUser = String(username || '').trim();
       const cleanPass = String(password || '').trim();
       if (!cleanUser || !cleanPass) {
@@ -1031,13 +1156,13 @@ export function createMockBackend(options = {}) {
     },
 
     // 2. POST /api/v1/accounts/logout/
-    logout() {
+    logout(): LogoutResponse {
       state.authenticated = false;
       return { detail: 'Successfully logged out.' };
     },
 
     // 3. GET /api/v1/accounts/me/
-    getMe() {
+    getMe(): AuthResponse {
       requireAuth();
       return {
         user: { ...state.user },
@@ -1046,7 +1171,7 @@ export function createMockBackend(options = {}) {
     },
 
     // 4. GET /api/v1/gamification/me/progress/
-    getProgress() {
+    getProgress(): ProgressResponse {
       requireAuth();
       return {
         total_xp: state.totalXp,
@@ -1056,7 +1181,7 @@ export function createMockBackend(options = {}) {
     },
 
     // 5. GET /api/v1/learning/exercises/?topic=&difficulty=
-    getExercises({ topic = '', difficulty = '' } = {}) {
+    getExercises({ topic = '', difficulty = '' }: ExerciseQueryParams = {}): Exercise[] {
       requireAuth();
       return SEEDED_EXERCISES.filter((ex) => {
         if (!ex.is_active) return false;
@@ -1070,16 +1195,16 @@ export function createMockBackend(options = {}) {
     },
 
     // 6. GET /api/v1/learning/exercises/{id}/
-    getExercise(id) {
+    getExercise(id: string): Exercise {
       requireAuth();
       return toPublicExercise(findExerciseOrThrow(id));
     },
 
     // 7. POST /api/v1/learning/sessions/
-    createSession() {
+    createSession(): Session {
       requireAuth();
       const nowIso = new Date(getNow()).toISOString();
-      const session = {
+      const session: MockSession = {
         id: makeId('sess'),
         status: SessionStatus.ACTIVE,
         initial_difficulty: state.profile.initial_difficulty,
@@ -1100,7 +1225,7 @@ export function createMockBackend(options = {}) {
     },
 
     // 8. POST /api/v1/learning/sessions/{id}/close/
-    closeSession(sessionId) {
+    closeSession(sessionId: string): ClosedSessionResponse {
       requireAuth();
       const session = findSessionOrThrow(sessionId);
       finalizeSessionPendingEvents(session.id);
@@ -1130,7 +1255,12 @@ export function createMockBackend(options = {}) {
     },
 
     // 9. POST /api/v1/learning/attempts/
-    submitAttempt({ session_id, exercise_id, submission_key, answer }) {
+    submitAttempt({
+      session_id,
+      exercise_id,
+      submission_key,
+      answer,
+    }: SubmitAttemptRequest): SubmitAttemptResponse {
       requireAuth();
       if (!submission_key) {
         throw new MockApiError(400, 'A unique submission_key is required.');
@@ -1145,8 +1275,8 @@ export function createMockBackend(options = {}) {
       const normalizedSignature = stableStringify({ session_id, exercise_id, answer });
 
       // Idempotency check
-      if (state.attemptsByKey.has(submission_key)) {
-        const stored = state.attemptsByKey.get(submission_key);
+      const stored = state.attemptsByKey.get(submission_key);
+      if (stored) {
         if (stored.signature !== normalizedSignature) {
           throw new MockApiError(
             409,
@@ -1185,7 +1315,7 @@ export function createMockBackend(options = {}) {
 
       // Durable server-side LearningEvent queued for async adaptation worker
       session.sequence_counter += 1;
-      const event = {
+      const event: MockLearningEvent = {
         id: makeId('evt'),
         session_id: session.id,
         exercise_id: exercise.id,
@@ -1204,7 +1334,7 @@ export function createMockBackend(options = {}) {
       state.eventsById.set(event.id, event);
       state.latestEventId = event.id;
 
-      const response = {
+      const response: SubmitAttemptResponse = {
         attempt: {
           id: makeId('att'),
           submission_key,
@@ -1227,7 +1357,13 @@ export function createMockBackend(options = {}) {
     },
 
     // 10. POST /api/v1/telemetry/events/
-    createTelemetryEvent({ session_id, exercise_id, event_key, kind, payload = {} }) {
+    createTelemetryEvent({
+      session_id,
+      exercise_id,
+      event_key,
+      kind = EventKind.HINT_REQUESTED,
+      payload = {},
+    }: CreateTelemetryEventRequest): LearningEventSummary {
       requireAuth();
       if (!event_key) {
         throw new MockApiError(400, 'A unique event_key is required.');
@@ -1243,8 +1379,8 @@ export function createMockBackend(options = {}) {
       const exercise = findExerciseOrThrow(exercise_id);
 
       const normalizedSignature = stableStringify({ session_id, exercise_id, kind, payload });
-      if (state.eventsByKey.has(event_key)) {
-        const stored = state.eventsByKey.get(event_key);
+      const stored = state.eventsByKey.get(event_key);
+      if (stored) {
         if (stored.signature !== normalizedSignature) {
           throw new MockApiError(409, 'Event key conflict: event_key reused with different payload.');
         }
@@ -1255,7 +1391,7 @@ export function createMockBackend(options = {}) {
       const nowIso = new Date(nowMs).toISOString();
       session.sequence_counter += 1;
 
-      const event = {
+      const event: MockLearningEvent = {
         id: makeId('evt'),
         session_id: session.id,
         exercise_id: exercise.id,
@@ -1276,7 +1412,7 @@ export function createMockBackend(options = {}) {
     },
 
     // 11. GET /api/v1/telemetry/events/{event_id}/
-    getTelemetryEvent(eventId) {
+    getTelemetryEvent(eventId: string): LearningEventDetail {
       requireAuth();
       processDueEvents();
       const event = state.eventsById.get(eventId);
@@ -1287,7 +1423,7 @@ export function createMockBackend(options = {}) {
     },
 
     // ============ Mock Demo Controls (DEV ONLY when USE_MOCK === true) ============
-    setLatencyMode(mode) {
+    setLatencyMode(mode: LatencyModeKey): LatencyModeKey {
       if (!LATENCY_MODES[mode]) {
         throw new Error(`Unknown latency mode: ${mode}`);
       }
@@ -1304,9 +1440,9 @@ export function createMockBackend(options = {}) {
       return state.latencyMode;
     },
 
-    fastForwardCooldown(sessionId) {
+    fastForwardCooldown(sessionId?: string | null): boolean {
       const targetSessions = sessionId
-        ? [state.sessions.get(sessionId)].filter(Boolean)
+        ? [state.sessions.get(sessionId)].filter((s): s is MockSession => Boolean(s))
         : Array.from(state.sessions.values());
       const pastTs = getNow() - (COOLDOWN_MS + 5000);
       for (const sess of targetSessions) {
@@ -1315,12 +1451,13 @@ export function createMockBackend(options = {}) {
       return true;
     },
 
-    getSimulationSnapshot(activeSessionId = null) {
+    getSimulationSnapshot(activeSessionId: string | null = null): SimulationSnapshot {
       const nowMs = getNow();
-      const latestEvent = state.latestEventId
-        ? serializeEventDetail(state.eventsById.get(state.latestEventId))
+      const latestEventRecord = state.latestEventId
+        ? state.eventsById.get(state.latestEventId) ?? null
         : null;
-      const activeSession = activeSessionId ? state.sessions.get(activeSessionId) : null;
+      const latestEvent = latestEventRecord ? serializeEventDetail(latestEventRecord) : null;
+      const activeSession = activeSessionId ? state.sessions.get(activeSessionId) ?? null : null;
       return {
         latencyMode: state.latencyMode,
         latencyMs: getLatencyMs(),
@@ -1334,4 +1471,4 @@ export function createMockBackend(options = {}) {
   };
 }
 
-export const defaultMockBackend = createMockBackend();
+export const defaultMockBackend: MockBackend = createMockBackend();

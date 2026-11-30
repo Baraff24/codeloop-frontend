@@ -1,6 +1,8 @@
 import React from 'react';
 
-export function generateUuid() {
+export type InlineCodeVariant = 'neutral' | 'amber' | 'emerald' | 'rose';
+
+export function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -15,7 +17,10 @@ export function generateUuid() {
  * Safely renders inline backtick code spans (`code`) as React elements.
  * Never uses dangerouslySetInnerHTML.
  */
-export function renderInlineCode(text, variant = 'neutral') {
+export function renderInlineCode(
+  text: string | null | undefined,
+  variant: InlineCodeVariant = 'neutral'
+): React.ReactNode {
   if (!text) return null;
   const parts = String(text).split(/(`[^`]+`)/g);
   const codeClasses =
@@ -84,11 +89,11 @@ const TOKEN_REGEX =
 /**
  * Pure React syntax highlighter for Python code snippets on dark zinc-950 surfaces.
  */
-export function highlightPythonLine(line) {
+export function highlightPythonLine(line: string): React.ReactNode {
   if (!line) return '\u00A0';
-  const tokens = [];
+  const tokens: React.ReactNode[] = [];
   let lastIndex = 0;
-  let match;
+  let match: RegExpExecArray | null;
   TOKEN_REGEX.lastIndex = 0;
 
   while ((match = TOKEN_REGEX.exec(line)) !== null) {
@@ -133,7 +138,10 @@ export function highlightPythonLine(line) {
   return tokens;
 }
 
-export function formatDuration(startedAt, endedAt) {
+export function formatDuration(
+  startedAt: string | null | undefined,
+  endedAt?: string | null
+): string {
   if (!startedAt) return '0s';
   const start = new Date(startedAt).getTime();
   const end = endedAt ? new Date(endedAt).getTime() : Date.now();
@@ -144,7 +152,7 @@ export function formatDuration(startedAt, endedAt) {
   return `${mins}m ${secs}s`;
 }
 
-export function formatTime(isoString) {
+export function formatTime(isoString: string | null | undefined): string {
   if (!isoString) return '';
   try {
     return new Date(isoString).toLocaleTimeString([], {

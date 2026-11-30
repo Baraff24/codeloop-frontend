@@ -1,19 +1,44 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Code2, LogOut, TrendingDown, TrendingUp } from 'lucide-react';
-import AnswerForm from '../components/AnswerForm.jsx';
-import ExercisePanel from '../components/ExercisePanel.jsx';
-import FeedbackPanel from '../components/FeedbackPanel.jsx';
-import HintPanel from '../components/HintPanel.jsx';
-import { useEventPolling } from '../hooks/useEventPolling.js';
+import AnswerForm from '../components/AnswerForm.tsx';
+import ExercisePanel from '../components/ExercisePanel.tsx';
+import FeedbackPanel from '../components/FeedbackPanel.tsx';
+import HintPanel from '../components/HintPanel.tsx';
+import { useEventPolling } from '../hooks/useEventPolling.ts';
+import { ApiError, createTelemetryEvent, submitAttempt } from '../services/api.ts';
 import {
   AdaptationAction,
   AttemptOutcome,
   EventKind,
   ExerciseKind,
-  createTelemetryEvent,
-  submitAttempt,
-} from '../services/api.js';
-import { generateUuid } from '../utils/codeFormat.jsx';
+  type AdaptationDecision,
+  type AdaptationNotice,
+  type AttemptAnswer,
+  type Exercise,
+  type LearningEventDetail,
+  type ProgressResponse,
+  type ReleasedHint,
+  type Session,
+  type SessionAttemptEntry,
+  type SessionDecisionEntry,
+  type SubmitAttemptResponse,
+} from '../types/index.ts';
+import { generateUuid } from '../utils/codeFormat.tsx';
+
+export interface SessionWorkspaceProps {
+  session: Session;
+  exercises: Exercise[];
+  initialExerciseId: string | null;
+  progress: ProgressResponse;
+  onProgressUpdate: (newTotalXp: number, newlyCompletedExerciseId: string) => void;
+  onSessionUpdate: (session: Session) => void;
+  onRecordAttempt: (attemptEntry: SessionAttemptEntry) => void;
+  onRecordDecision: (decisionEntry: SessionDecisionEntry) => void;
+  onEndSession: () => void;
+  onBackToDashboard: () => void;
+  onSimulationTick: () => void;
+  isClosingSession: boolean;
+}
 
 export default function SessionWorkspace({
   session,
@@ -28,14 +53,14 @@ export default function SessionWorkspace({
   onBackToDashboard,
   onSimulationTick,
   isClosingSession,
-}) {
-  const [currentExerciseId, setCurrentExerciseId] = useState(
+}: SessionWorkspaceProps) {
+  const [currentExerciseId, setCurrentExerciseId] = useState<string | null>(
     () => initialExerciseId || exercises[0]?.id || null
   );
 
   // Draft answer state & idempotency key
   const [selectedOptionId, setSelectedOptionId] = useState('');
-  const [slotValues, setSlotValues] = useState({});
+  const [slotValues, setSlotValues] = useState<Record<string, string>>({});
   const [submissionKey, setSubmissionKey] = useState(() => generateUuid());
 
   // Submission & feedback state
@@ -43,16 +68,22 @@ export default function SessionWorkspace({
   const [isRequestingHint, setIsRequestingHint] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [isConflictError, setIsConflictError] = useState(false);
-  const [attemptResult, setAttemptResult] = useState(null);
+  const [attemptResult, setAttemptResult] = useState<SubmitAttemptResponse | null>(null);
 
   // Per-exercise adaptive state (strictly scoped by exercise.id so hints NEVER leak across exercises)
-  const [releasedHintsByExercise, setReleasedHintsByExercise] = useState({});
-  const [hintsExhaustedByExercise, setHintsExhaustedByExercise] = useState({});
-  const [latestNoticeByExercise, setLatestNoticeByExercise] = useState({});
+  const [releasedHintsByExercise, setReleasedHintsByExercise] = useState<
+    Record<string, ReleasedHint[]>
+  >({});
+  const [hintsExhaustedByExercise, setHintsExhaustedByExercise] = useState<
+    Record<string, boolean>
+  >({});
+  const [latestNoticeByExercise, setLatestNoticeByExercise] = useState<
+    Record<string, AdaptationNotice | null>
+  >({});
 
   // Difficulty adaptation notice for NEXT exercise recommendation (current exercise stays untouched)
-  const [difficultyNotice, setDifficultyNotice] = useState(null);
-  const [recommendedNextExerciseId, setRecommendedNextExerciseId] = useState(null);
+  const [difficultyNotice, setDifficultyNotice] = useState<AdaptationDecision | null>(null);
+  const [recommendedNextExerciseId, setRecommendedNextExerciseId] = useState<string | null>(null);
 
   // Polite screen-reader live announcement
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
@@ -90,7 +121,7 @@ export default function SessionWorkspace({
 
   // Handle terminal PROCESSED event returned by safe polling hook
   const handleEventProcessed = useCallback(
-    (polledEvent) => {
+    (polledEvent: LearningEventDetail) => {
       onSimulationTick?.();
 
       // Double-check strict reconciliation guard (hook also enforces this)
@@ -115,7 +146,7 @@ export default function SessionWorkspace({
       });
 
       if (decision.action === AdaptationAction.SHOW_HINT && decision.hint) {
-        const hintEntry = {
+        const hintEntry: ReleasedHint = {
           id: decision.hint.id,
           order: decision.hint.order,
           content: decision.hint.content,
@@ -195,41 +226,41 @@ export default function SessionWorkspace({
 
   const { pollStatus, errorMessage: pollError, startPolling, checkStatusNow } =
     useEventPolling({
-      activeSessionId: session?.id,
-      currentExerciseId: currentExercise?.id,
+      activeSessionId: session?.id ?? null,
+      currentExerciseId: currentExercise?.id ?? null,
       onProcessed: handleEventProcessed,
       onTimeout: handleEventTimeout,
       onFailed: handleEventFailed,
     });
 
   // Draft modification always rotates the idempotency submission_key
-  const handleSelectOption = (optionId) => {
+  const handleSelectOption = (optionId: string) => {
     setSelectedOptionId(optionId);
     setSubmissionKey(generateUuid());
     setSubmitError('');
     setIsConflictError(false);
   };
 
-  const handleChangeSlot = (slotId, value) => {
+  const handleChangeSlot = (slotId: string, value: string) => {
     setSlotValues((prev) => ({ ...prev, [slotId]: value }));
     setSubmissionKey(generateUuid());
     setSubmitError('');
     setIsConflictError(false);
   };
 
-  const buildAnswerPayload = () => {
+  const buildAnswerPayload = (): AttemptAnswer | null => {
     if (!currentExercise) return null;
     if (currentExercise.kind === ExerciseKind.CODE_QUIZ) {
       return { selected_option_id: selectedOptionId };
     }
-    const slotsPayload = {};
+    const slotsPayload: Record<string, string> = {};
     for (const slot of currentExercise.slots || []) {
       slotsPayload[slot.id] = slotValues[slot.id] ?? '';
     }
     return { slots: slotsPayload };
   };
 
-  const executeSubmission = async (keyToUse) => {
+  const executeSubmission = async (keyToUse: string) => {
     if (!session || !currentExercise || isSubmitting) return;
     const answer = buildAnswerPayload();
     if (!answer) return;
@@ -277,8 +308,8 @@ export default function SessionWorkspace({
       if (response.event?.id) {
         startPolling(response.event.id);
       }
-    } catch (err) {
-      if (err?.status === 409) {
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
         setIsConflictError(true);
         setSubmitError(
           'This submission key conflicted with an earlier attempt. Reset to submit your current answer as a new attempt.'
@@ -286,7 +317,9 @@ export default function SessionWorkspace({
       } else {
         // Keep the EXACT same submissionKey so clicking Retry resends identically
         setSubmitError(
-          err?.message || 'Unable to submit your answer. Click Retry to resend safely.'
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to submit your answer. Click Retry to resend safely.'
         );
       }
     } finally {
@@ -295,12 +328,12 @@ export default function SessionWorkspace({
   };
 
   const handleSubmit = () => {
-    executeSubmission(submissionKey);
+    void executeSubmission(submissionKey);
   };
 
   const handleRetrySubmit = () => {
     // Reuses the exact same submissionKey for idempotent retry
-    executeSubmission(submissionKey);
+    void executeSubmission(submissionKey);
   };
 
   const handleResetConflict = () => {
@@ -308,7 +341,7 @@ export default function SessionWorkspace({
     setSubmissionKey(freshKey);
     setIsConflictError(false);
     setSubmitError('');
-    executeSubmission(freshKey);
+    void executeSubmission(freshKey);
   };
 
   const handleRequestHint = async () => {
@@ -329,8 +362,12 @@ export default function SessionWorkspace({
       if (event?.id) {
         startPolling(event.id);
       }
-    } catch (err) {
-      setSubmitError(err?.message || 'Unable to request a hint right now.');
+    } catch (err: unknown) {
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to request a hint right now.'
+      );
     } finally {
       setIsRequestingHint(false);
     }
@@ -387,7 +424,7 @@ export default function SessionWorkspace({
     : false;
 
   const targetDiffChanged =
-    session && currentExercise && session.current_difficulty !== currentExercise.difficulty;
+    Boolean(session && currentExercise && session.current_difficulty !== currentExercise.difficulty);
 
   return (
     <div className="min-h-screen bg-app-canvas flex flex-col">

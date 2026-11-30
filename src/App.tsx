@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import DevSimulationBar from './components/DevSimulationBar.jsx';
+import DevSimulationBar from './components/DevSimulationBar.tsx';
 import {
   USE_MOCK,
   closeSession,
@@ -10,142 +10,38 @@ import {
   getProgress,
   login,
   logout,
-} from './services/api.js';
-import DashboardView from './views/DashboardView.jsx';
-import LoginView from './views/LoginView.jsx';
-import SessionRecapView from './views/SessionRecapView.jsx';
-import SessionWorkspace from './views/SessionWorkspace.jsx';
-
-interface UserInfo {
-  id: string;
-  username: string;
-  email: string;
-}
-
-interface StudentProfile {
-  id: string;
-  initial_difficulty: number;
-}
-
-interface AuthPayload {
-  user: UserInfo;
-  profile: StudentProfile;
-}
-
-interface ExerciseItem {
-  id: string;
-  title: string;
-  topic: string;
-  kind: string;
-  difficulty: number;
-  prompt: string;
-  code_snippet: string;
-  options: Array<{ id: string; label: string }> | null;
-  slots: Array<{ id: string; label: string; placeholder: string }> | null;
-  base_xp: number;
-  is_active: boolean;
-}
-
-interface ProgressState {
-  total_xp: number;
-  completed_exercise_ids: string[];
-  progress: Array<{
-    id: string;
-    exercise_id: string;
-    exercise_title: string;
-    topic: string;
-    difficulty: number;
-    completed_at: string;
-    xp_awarded: number;
-  }>;
-}
-
-interface AdaptationDecisionPayload {
-  id: string;
-  action: string;
-  rule_code: string;
-  policy_version: string;
-  reason: string;
-  evidence?: Record<string, unknown>;
-  previous_difficulty?: number;
-  new_difficulty?: number;
-  hint?: { id: string; order: number; content: string } | null;
-  next_exercise_id?: string | null;
-  created_at: string;
-}
-
-interface AuthoritativeDecisionRecord {
-  event_id: string;
-  sequence_number: number;
-  exercise_id: string;
-  exercise_title?: string;
-  decision: AdaptationDecisionPayload;
-}
-
-interface PracticeSession {
-  id: string;
-  status: string;
-  initial_difficulty?: number;
-  current_difficulty: number;
-  started_at: string;
-  ended_at: string | null;
-  decisions?: AuthoritativeDecisionRecord[];
-}
-
-interface SessionAttemptEntry {
-  attempt: {
-    id: string;
-    submission_key: string;
-    outcome: string;
-    feedback: string;
-    received_at: string;
-  };
-  exercise_id: string;
-  exercise_title: string;
-  xp_awarded: number;
-  first_completion: boolean;
-}
-
-interface SessionDecisionEntry {
-  id: string;
-  event_id: string;
-  sequence_number?: number;
-  event_kind?: string;
-  exercise_id: string;
-  exercise_title: string;
-  action: string;
-  rule_code: string;
-  policy_version: string;
-  reason: string;
-  evidence?: Record<string, unknown>;
-  created_at: string;
-}
-
-interface SessionRecapData {
-  session: PracticeSession;
-  initialDifficulty: number;
-  finalDifficulty: number;
-  attemptsCount: number;
-  completedInSessionCount: number;
-  sessionXpEarned: number;
-  decisions: SessionDecisionEntry[];
-}
+} from './services/api.ts';
+import type {
+  AuthResponse,
+  Exercise,
+  ProgressResponse,
+  Session,
+  SessionAttemptEntry,
+  SessionDecisionEntry,
+  SessionRecapData,
+  StudentProfile,
+  User,
+} from './types/index.ts';
+import DashboardView from './views/DashboardView.tsx';
+import LoginView from './views/LoginView.tsx';
+import SessionRecapView from './views/SessionRecapView.tsx';
+import SessionWorkspace from './views/SessionWorkspace.tsx';
 
 type AppView = 'loading' | 'login' | 'dashboard' | 'workspace' | 'recap';
 
 export default function App() {
   const [view, setView] = useState<AppView>('loading');
-  const [user, setUser] = useState<UserInfo | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
-  const [progress, setProgress] = useState<ProgressState>({
+  const [progress, setProgress] = useState<ProgressResponse>({
     total_xp: 0,
     completed_exercise_ids: [],
     progress: [],
   });
-  const [allExercises, setAllExercises] = useState<ExerciseItem[]>([]);
+  const [allExercises, setAllExercises] = useState<Exercise[]>([]);
 
   // Active session & audit metrics
-  const [activeSession, setActiveSession] = useState<PracticeSession | null>(null);
+  const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
   const [sessionInitialDifficulty, setSessionInitialDifficulty] = useState<number>(1);
   const [sessionAttempts, setSessionAttempts] = useState<SessionAttemptEntry[]>([]);
@@ -156,7 +52,7 @@ export default function App() {
   const [isClosingSession, setIsClosingSession] = useState(false);
   const [simulationTick, setSimulationTick] = useState(0);
 
-  const loadAuthenticatedData = useCallback(async (authPayload: AuthPayload) => {
+  const loadAuthenticatedData = useCallback(async (authPayload: AuthResponse) => {
     setUser(authPayload.user);
     setProfile(authPayload.profile);
 
@@ -165,8 +61,8 @@ export default function App() {
       getExercises(),
     ]);
 
-    setProgress(progressData as ProgressState);
-    setAllExercises(exercisesData as ExerciseItem[]);
+    setProgress(progressData);
+    setAllExercises(exercisesData);
     setView('dashboard');
   }, []);
 
@@ -176,7 +72,7 @@ export default function App() {
 
     async function init() {
       try {
-        const me = (await getMe()) as AuthPayload;
+        const me = await getMe();
         if (!cancelled) {
           await loadAuthenticatedData(me);
         }
@@ -189,10 +85,10 @@ export default function App() {
         const params = new URLSearchParams(window.location.search);
         if (params.get('autostart') === '1') {
           try {
-            const demoAuth = (await login({
+            const demoAuth = await login({
               username: 'student_demo',
               password: 'demo_password',
-            })) as AuthPayload;
+            });
             if (!cancelled) {
               await loadAuthenticatedData(demoAuth);
             }
@@ -208,13 +104,13 @@ export default function App() {
       }
     }
 
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
   }, [loadAuthenticatedData]);
 
-  const handleAuthenticated = async (authPayload: AuthPayload) => {
+  const handleAuthenticated = async (authPayload: AuthResponse) => {
     await loadAuthenticatedData(authPayload);
   };
 
@@ -235,7 +131,7 @@ export default function App() {
   };
 
   const pickStartingExerciseId = useCallback(
-    (targetDifficulty: number, exerciseList: ExerciseItem[], completedIds: string[]) => {
+    (targetDifficulty: number, exerciseList: Exercise[], completedIds: string[]) => {
       const completedSet = new Set(completedIds || []);
       const atTarget = exerciseList.filter((ex) => ex.difficulty === targetDifficulty);
       const firstUncompletedAtTarget = atTarget.find((ex) => !completedSet.has(ex.id));
@@ -247,7 +143,7 @@ export default function App() {
     []
   );
 
-  const handleStartOrResumeSession = async (explicitExercise: ExerciseItem | null = null) => {
+  const handleStartOrResumeSession = async (explicitExercise: Exercise | null = null) => {
     if (isStartingSession) return;
 
     if (activeSession) {
@@ -260,11 +156,9 @@ export default function App() {
 
     setIsStartingSession(true);
     try {
-      const newSession = (await createSession()) as PracticeSession;
+      const newSession = await createSession();
       const exercisesList =
-        allExercises.length > 0
-          ? allExercises
-          : ((await getExercises()) as ExerciseItem[]);
+        allExercises.length > 0 ? allExercises : await getExercises();
       if (allExercises.length === 0) {
         setAllExercises(exercisesList);
       }
@@ -322,9 +216,9 @@ export default function App() {
     setIsClosingSession(true);
 
     try {
-      const closedSession = (await closeSession(activeSession.id)) as PracticeSession;
+      const closedSession = await closeSession(activeSession.id);
       try {
-        const latestProgress = (await getProgress()) as ProgressState;
+        const latestProgress = await getProgress();
         setProgress(latestProgress);
       } catch {
         // Retain current confirmed progress state
@@ -381,7 +275,7 @@ export default function App() {
 
   const handleReturnToDashboard = async () => {
     try {
-      const latestProgress = (await getProgress()) as ProgressState;
+      const latestProgress = await getProgress();
       setProgress(latestProgress);
     } catch {
       // Keep cached progress
@@ -411,9 +305,15 @@ export default function App() {
           progress={progress}
           allExercisesCount={allExercises.length}
           activeSession={activeSession}
-          onStartSession={() => handleStartOrResumeSession(null)}
-          onOpenExercise={(ex: ExerciseItem) => handleStartOrResumeSession(ex)}
-          onLogout={handleLogout}
+          onStartSession={() => {
+            void handleStartOrResumeSession(null);
+          }}
+          onOpenExercise={(ex) => {
+            void handleStartOrResumeSession(ex);
+          }}
+          onLogout={() => {
+            void handleLogout();
+          }}
           isStartingSession={isStartingSession}
         />
       )}
@@ -428,8 +328,12 @@ export default function App() {
           onSessionUpdate={setActiveSession}
           onRecordAttempt={handleRecordAttempt}
           onRecordDecision={handleRecordDecision}
-          onEndSession={handleEndSession}
-          onBackToDashboard={handleReturnToDashboard}
+          onEndSession={() => {
+            void handleEndSession();
+          }}
+          onBackToDashboard={() => {
+            void handleReturnToDashboard();
+          }}
           onSimulationTick={() => setSimulationTick((t) => t + 1)}
           isClosingSession={isClosingSession}
         />
@@ -439,8 +343,12 @@ export default function App() {
         <SessionRecapView
           recap={sessionRecap}
           cumulativeXp={progress.total_xp}
-          onReturnToDashboard={handleReturnToDashboard}
-          onStartNewSession={() => handleStartOrResumeSession(null)}
+          onReturnToDashboard={() => {
+            void handleReturnToDashboard();
+          }}
+          onStartNewSession={() => {
+            void handleStartOrResumeSession(null);
+          }}
         />
       )}
 

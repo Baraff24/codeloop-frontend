@@ -1,19 +1,34 @@
+import { defaultMockBackend, MockApiError } from './mockBackend.ts';
 import {
-  defaultMockBackend,
-  MockApiError,
-  LATENCY_MODES,
-  ExerciseKind,
-  SessionStatus,
+  AdaptationAction,
   AttemptOutcome,
   EventKind,
   EventSource,
   EventStatus,
-  AdaptationAction,
-} from './mockBackend.js';
+  ExerciseKind,
+  LATENCY_MODES,
+  SessionStatus,
+  type ApiErrorPayload,
+  type AuthResponse,
+  type ClosedSessionResponse,
+  type CreateTelemetryEventRequest,
+  type Exercise,
+  type ExerciseQueryParams,
+  type LatencyModeKey,
+  type LearningEventDetail,
+  type LearningEventSummary,
+  type LoginCredentials,
+  type LogoutResponse,
+  type ProgressResponse,
+  type Session,
+  type SimulationSnapshot,
+  type SubmitAttemptRequest,
+  type SubmitAttemptResponse,
+} from '../types/index.ts';
 
 /**
  * Single network switch:
- * - true: runs against the stateful in-memory mock engine (mockBackend.js)
+ * - true: runs against the stateful in-memory mock engine (mockBackend.ts)
  * - false: calls the real Django REST Framework backend under /api/v1/
  */
 export const USE_MOCK = true;
@@ -32,7 +47,10 @@ export {
 };
 
 export class ApiError extends Error {
-  constructor(status, message, data = null) {
+  status: number;
+  data: ApiErrorPayload | null;
+
+  constructor(status: number, message: string, data: ApiErrorPayload | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -40,7 +58,7 @@ export class ApiError extends Error {
   }
 }
 
-export function getCookie(name) {
+export function getCookie(name: string): string | null {
   if (typeof document === 'undefined' || !document.cookie) {
     return null;
   }
@@ -54,8 +72,17 @@ export function getCookie(name) {
   return null;
 }
 
-async function request(path, { method = 'GET', body = null } = {}) {
-  const headers = {
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+  body?: unknown;
+}
+
+function isErrorPayload(value: unknown): value is ApiErrorPayload {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function request<T>(path: string, { method = 'GET', body = null }: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {
     Accept: 'application/json',
   };
 
@@ -67,7 +94,7 @@ async function request(path, { method = 'GET', body = null } = {}) {
     }
   }
 
-  let response;
+  let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       method,
@@ -79,34 +106,35 @@ async function request(path, { method = 'GET', body = null } = {}) {
     throw new ApiError(0, 'Unable to reach the server. Check your connection and retry.');
   }
 
-  let data = null;
+  let data: unknown = null;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     try {
-      data = await response.json();
+      data = (await response.json()) as unknown;
     } catch {
       data = null;
     }
   }
 
   if (!response.ok) {
+    const errorPayload = isErrorPayload(data) ? data : null;
     const detail =
-      data?.detail ||
-      data?.message ||
-      data?.error ||
+      (typeof errorPayload?.detail === 'string' && errorPayload.detail) ||
+      (typeof errorPayload?.message === 'string' && errorPayload.message) ||
+      (typeof errorPayload?.error === 'string' && errorPayload.error) ||
       `Request failed with status ${response.status}.`;
-    throw new ApiError(response.status, detail, data);
+    throw new ApiError(response.status, detail, errorPayload);
   }
 
-  return data;
+  return data as T;
 }
 
-function runMock(fn, delayMs = 90) {
+function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
   return new Promise((resolve, reject) => {
     setTimeout(() => {
       try {
         resolve(fn());
-      } catch (err) {
+      } catch (err: unknown) {
         if (err instanceof MockApiError) {
           reject(new ApiError(err.status, err.message, err.data));
         } else {
@@ -118,42 +146,45 @@ function runMock(fn, delayMs = 90) {
 }
 
 // 1. POST /api/v1/accounts/login/
-export async function login({ username, password }) {
+export async function login({ username, password }: LoginCredentials): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username, password }), 140);
   }
-  return request('/accounts/login/', {
+  return request<AuthResponse>('/accounts/login/', {
     method: 'POST',
     body: { username, password },
   });
 }
 
 // 2. POST /api/v1/accounts/logout/
-export async function logout() {
+export async function logout(): Promise<LogoutResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.logout(), 80);
   }
-  return request('/accounts/logout/', { method: 'POST' });
+  return request<LogoutResponse>('/accounts/logout/', { method: 'POST' });
 }
 
 // 3. GET /api/v1/accounts/me/
-export async function getMe() {
+export async function getMe(): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.getMe(), 60);
   }
-  return request('/accounts/me/');
+  return request<AuthResponse>('/accounts/me/');
 }
 
 // 4. GET /api/v1/gamification/me/progress/
-export async function getProgress() {
+export async function getProgress(): Promise<ProgressResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.getProgress(), 70);
   }
-  return request('/gamification/me/progress/');
+  return request<ProgressResponse>('/gamification/me/progress/');
 }
 
 // 5. GET /api/v1/learning/exercises/?topic=&difficulty=
-export async function getExercises({ topic = '', difficulty = '' } = {}) {
+export async function getExercises({
+  topic = '',
+  difficulty = '',
+}: ExerciseQueryParams = {}): Promise<Exercise[]> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.getExercises({ topic, difficulty }), 70);
   }
@@ -163,33 +194,36 @@ export async function getExercises({ topic = '', difficulty = '' } = {}) {
     params.set('difficulty', String(difficulty));
   }
   const query = params.toString();
-  return request(`/learning/exercises/${query ? `?${query}` : ''}`);
+  return request<Exercise[]>(`/learning/exercises/${query ? `?${query}` : ''}`);
 }
 
 // 6. GET /api/v1/learning/exercises/{id}/
-export async function getExercise(id) {
+export async function getExercise(id: string): Promise<Exercise> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.getExercise(id), 60);
   }
-  return request(`/learning/exercises/${encodeURIComponent(id)}/`);
+  return request<Exercise>(`/learning/exercises/${encodeURIComponent(id)}/`);
 }
 
 // 7. POST /api/v1/learning/sessions/
-export async function createSession() {
+export async function createSession(): Promise<Session> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.createSession(), 100);
   }
-  return request('/learning/sessions/', { method: 'POST', body: {} });
+  return request<Session>('/learning/sessions/', { method: 'POST', body: {} });
 }
 
 // 8. POST /api/v1/learning/sessions/{id}/close/
-export async function closeSession(sessionId) {
+export async function closeSession(sessionId: string): Promise<ClosedSessionResponse> {
   const result = USE_MOCK
     ? await runMock(() => defaultMockBackend.closeSession(sessionId), 100)
-    : await request(`/learning/sessions/${encodeURIComponent(sessionId)}/close/`, {
-        method: 'POST',
-        body: {},
-      });
+    : await request<ClosedSessionResponse>(
+        `/learning/sessions/${encodeURIComponent(sessionId)}/close/`,
+        {
+          method: 'POST',
+          body: {},
+        }
+      );
 
   if (result && Array.isArray(result.decisions)) {
     return {
@@ -204,7 +238,12 @@ export async function closeSession(sessionId) {
 }
 
 // 9. POST /api/v1/learning/attempts/
-export async function submitAttempt({ session_id, exercise_id, submission_key, answer }) {
+export async function submitAttempt({
+  session_id,
+  exercise_id,
+  submission_key,
+  answer,
+}: SubmitAttemptRequest): Promise<SubmitAttemptResponse> {
   if (USE_MOCK) {
     return runMock(
       () =>
@@ -217,7 +256,7 @@ export async function submitAttempt({ session_id, exercise_id, submission_key, a
       160
     );
   }
-  return request('/learning/attempts/', {
+  return request<SubmitAttemptResponse>('/learning/attempts/', {
     method: 'POST',
     body: { session_id, exercise_id, submission_key, answer },
   });
@@ -230,7 +269,7 @@ export async function createTelemetryEvent({
   event_key,
   kind = EventKind.HINT_REQUESTED,
   payload = {},
-}) {
+}: CreateTelemetryEventRequest): Promise<LearningEventSummary> {
   if (USE_MOCK) {
     return runMock(
       () =>
@@ -244,32 +283,34 @@ export async function createTelemetryEvent({
       120
     );
   }
-  return request('/telemetry/events/', {
+  return request<LearningEventSummary>('/telemetry/events/', {
     method: 'POST',
     body: { session_id, exercise_id, event_key, kind, payload },
   });
 }
 
 // 11. GET /api/v1/telemetry/events/{event_id}/
-export async function getTelemetryEvent(eventId) {
+export async function getTelemetryEvent(eventId: string): Promise<LearningEventDetail> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.getTelemetryEvent(eventId), 60);
   }
-  return request(`/telemetry/events/${encodeURIComponent(eventId)}/`);
+  return request<LearningEventDetail>(`/telemetry/events/${encodeURIComponent(eventId)}/`);
 }
 
 // ============ Mock Demo Controls (NO-OP unless USE_MOCK === true) ============
-export function setMockLatencyMode(mode) {
+export function setMockLatencyMode(mode: LatencyModeKey): LatencyModeKey | null {
   if (!USE_MOCK) return null;
   return defaultMockBackend.setLatencyMode(mode);
 }
 
-export function fastForwardMockCooldown(sessionId) {
+export function fastForwardMockCooldown(sessionId?: string | null): boolean {
   if (!USE_MOCK) return false;
   return defaultMockBackend.fastForwardCooldown(sessionId);
 }
 
-export function getMockSimulationSnapshot(activeSessionId = null) {
+export function getMockSimulationSnapshot(
+  activeSessionId: string | null = null
+): SimulationSnapshot | null {
   if (!USE_MOCK) return null;
   return defaultMockBackend.getSimulationSnapshot(activeSessionId);
 }
