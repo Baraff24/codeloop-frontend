@@ -1,8 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EventStatus, getTelemetryEvent } from '../services/api.js';
+import { getTelemetryEvent } from '../services/api.ts';
+import {
+  EventStatus,
+  type LearningEventDetail,
+  type PollStatus,
+} from '../types/index.ts';
 
 export const POLL_INTERVAL_MS = 1000;
 export const POLL_TIMEOUT_MS = 15000;
+
+export interface UseEventPollingOptions {
+  activeSessionId?: string | null;
+  currentExerciseId?: string | null;
+  onProcessed?: (event: LearningEventDetail) => void;
+  onFailed?: (reason: LearningEventDetail | unknown) => void;
+  onTimeout?: (event: LearningEventDetail) => void;
+}
+
+export interface UseEventPollingResult {
+  pollStatus: PollStatus;
+  activeEventId: string | null;
+  errorMessage: string | null;
+  startPolling: (eventId: string) => void;
+  checkStatusNow: () => void;
+  stopPolling: () => void;
+  resetPolling: () => void;
+}
 
 /**
  * Safe asynchronous event polling hook.
@@ -15,26 +38,26 @@ export const POLL_TIMEOUT_MS = 15000;
  *    before applying any adaptation decision to UI state (zero hint leakage).
  */
 export function useEventPolling({
-  activeSessionId,
-  currentExerciseId,
+  activeSessionId = null,
+  currentExerciseId = null,
   onProcessed,
   onFailed,
   onTimeout,
-}) {
-  const [pollStatus, setPollStatus] = useState('idle'); // 'idle' | 'answered_adaptation_pending' | 'supported' | 'timeout' | 'failed'
-  const [activeEventId, setActiveEventId] = useState(null);
-  const [errorMessage, setErrorMessage] = useState(null);
+}: UseEventPollingOptions): UseEventPollingResult {
+  const [pollStatus, setPollStatus] = useState<PollStatus>('idle');
+  const [activeEventId, setActiveEventId] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const sessionIdRef = useRef(activeSessionId);
-  const exerciseIdRef = useRef(currentExerciseId);
+  const sessionIdRef = useRef<string | null>(activeSessionId);
+  const exerciseIdRef = useRef<string | null>(currentExerciseId);
   const callbacksRef = useRef({ onProcessed, onFailed, onTimeout });
 
-  const timerRef = useRef(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef(false);
   const activeRunIdRef = useRef(0);
   const mountedRef = useRef(true);
   const startedAtRef = useRef(0);
-  const pendingEventIdRef = useRef(null);
+  const pendingEventIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     sessionIdRef.current = activeSessionId;
@@ -85,7 +108,7 @@ export function useEventPolling({
   }, []);
 
   const executePollStep = useCallback(
-    async (eventId, runId, singleShot = false) => {
+    async (eventId: string, runId: number, singleShot = false): Promise<void> => {
       if (!mountedRef.current || activeRunIdRef.current !== runId || inFlightRef.current) {
         return;
       }
@@ -148,16 +171,20 @@ export function useEventPolling({
         const nextDelay = Math.min(POLL_INTERVAL_MS, Math.max(150, remaining));
         timerRef.current = setTimeout(() => {
           timerRef.current = null;
-          executePollStep(eventId, runId, false);
+          void executePollStep(eventId, runId, false);
         }, nextDelay);
-      } catch (err) {
+      } catch (err: unknown) {
         if (!mountedRef.current || activeRunIdRef.current !== runId) {
           return;
         }
         activeRunIdRef.current += 1;
         clearScheduledTimer();
         setPollStatus('failed');
-        setErrorMessage(err?.message || 'Unable to check adaptive support status.');
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to check adaptive support status.';
+        setErrorMessage(message);
         callbacksRef.current.onFailed?.(err);
       } finally {
         inFlightRef.current = false;
@@ -167,7 +194,7 @@ export function useEventPolling({
   );
 
   const startPolling = useCallback(
-    (eventId) => {
+    (eventId: string) => {
       if (!eventId) return;
       clearScheduledTimer();
       activeRunIdRef.current += 1;
@@ -181,7 +208,7 @@ export function useEventPolling({
 
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
-        executePollStep(eventId, runId, false);
+        void executePollStep(eventId, runId, false);
       }, POLL_INTERVAL_MS);
     },
     [clearScheduledTimer, executePollStep]
@@ -196,7 +223,7 @@ export function useEventPolling({
     startedAtRef.current = Date.now();
     setErrorMessage(null);
     setPollStatus('answered_adaptation_pending');
-    executePollStep(eventId, runId, true);
+    void executePollStep(eventId, runId, true);
   }, [clearScheduledTimer, executePollStep]);
 
   return {

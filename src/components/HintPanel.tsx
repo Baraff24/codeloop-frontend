@@ -1,12 +1,34 @@
-import React from 'react';
 import {
   Lightbulb,
   RefreshCw,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { AdaptationAction } from '../services/api.js';
-import { renderInlineCode } from '../utils/codeFormat.jsx';
+import {
+  AdaptationAction,
+  type AdaptationDecision,
+  type AdaptationNotice,
+  type PollStatus,
+  type ReleasedHint,
+} from '../types/index.ts';
+import { renderInlineCode } from '../utils/codeFormat.tsx';
+
+export interface HintPanelProps {
+  pollStatus: PollStatus;
+  pollError: string | null;
+  isSubmitting: boolean;
+  releasedHints: ReleasedHint[];
+  latestNotice: AdaptationNotice | null;
+  difficultyNotice: AdaptationDecision | null;
+  onCheckStatus: () => void;
+}
+
+interface StatusPillConfig {
+  label: string;
+  shortLabel: string;
+  dotClass: string;
+  pillClass: string;
+}
 
 export default function HintPanel({
   pollStatus,
@@ -16,10 +38,10 @@ export default function HintPanel({
   latestNotice,
   difficultyNotice,
   onCheckStatus,
-}) {
+}: HintPanelProps) {
   const orderedHints = [...(releasedHints || [])].sort((a, b) => a.order - b.order);
 
-  const getStatusPillConfig = () => {
+  const getStatusPillConfig = (): StatusPillConfig => {
     if (isSubmitting || pollStatus === 'answered_adaptation_pending') {
       return {
         label: isSubmitting ? 'Recording...' : 'Checking adaptive support...',

@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,21 +10,33 @@ import {
   Play,
   TrendingUp,
 } from 'lucide-react';
-import { AdaptationAction } from '../services/api.js';
+import {
+  AdaptationAction,
+  type RuleCode,
+  type SessionDecisionEntry,
+  type SessionRecapData,
+} from '../types/index.ts';
 import {
   formatEvidenceKey,
   formatEvidenceValue,
-} from '../utils/badgeStyles.js';
-import { formatDuration, formatTime } from '../utils/codeFormat.jsx';
+} from '../utils/badgeStyles.ts';
+import { formatDuration, formatTime } from '../utils/codeFormat.tsx';
 
-const ACTION_LABELS = {
+const ACTION_LABELS: Record<AdaptationAction, string> = {
   [AdaptationAction.SHOW_HINT]: 'Show Hint',
   [AdaptationAction.RAISE_DIFFICULTY]: 'Raise Difficulty',
   [AdaptationAction.LOWER_DIFFICULTY]: 'Lower Difficulty',
   [AdaptationAction.NO_CHANGE]: 'No Change',
 };
 
-function getRuleTheme(ruleCode, action) {
+interface RuleTheme {
+  node: string;
+  ruleBadge: string;
+  actionBadge: string;
+  cardAccent: string;
+}
+
+function getRuleTheme(ruleCode: RuleCode | string, action: AdaptationAction | string): RuleTheme {
   if (action === AdaptationAction.RAISE_DIFFICULTY || ruleCode === 'R4') {
     return {
       node: 'bg-emerald-500 ring-emerald-100',
@@ -56,12 +67,19 @@ function getRuleTheme(ruleCode, action) {
   };
 }
 
+export interface SessionRecapViewProps {
+  recap: SessionRecapData | null;
+  cumulativeXp: number;
+  onReturnToDashboard: () => void;
+  onStartNewSession: () => void;
+}
+
 export default function SessionRecapView({
   recap,
   cumulativeXp,
   onReturnToDashboard,
   onStartNewSession,
-}) {
+}: SessionRecapViewProps) {
   if (!recap) return null;
 
   const {
@@ -230,15 +248,16 @@ export default function SessionRecapView({
           ) : (
             <ol className="relative ml-3 border-l-2 border-slate-200 space-y-4 pl-6 sm:pl-7">
               {decisions.map((item, idx) => {
-                const decision = item?.decision
-                  ? {
-                      ...item.decision,
-                      event_id: item.event_id,
-                      sequence_number: item.sequence_number,
-                      exercise_id: item.exercise_id,
-                      exercise_title: item.exercise_title,
-                    }
-                  : item;
+                const decision: SessionDecisionEntry =
+                  'decision' in item
+                    ? {
+                        ...item.decision,
+                        event_id: item.event_id,
+                        sequence_number: item.sequence_number,
+                        exercise_id: item.exercise_id,
+                        exercise_title: item.exercise_title,
+                      }
+                    : item;
                 const theme = getRuleTheme(decision.rule_code, decision.action);
                 const evidenceEntries =
                   decision.evidence && typeof decision.evidence === 'object'

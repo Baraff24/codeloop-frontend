@@ -1,6 +1,12 @@
-import { ExerciseKind } from '../services/api.js';
+import { ExerciseKind } from '../types/index.ts';
 
-export function getDifficultyBadgeClasses(level) {
+export interface ExerciseKindMeta {
+  label: string;
+  isQuiz: boolean;
+  classes: string;
+}
+
+export function getDifficultyBadgeClasses(level: number): string {
   if (level === 1) {
     return 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
   }
@@ -10,13 +16,13 @@ export function getDifficultyBadgeClasses(level) {
   return 'bg-violet-50 text-violet-700 border-violet-200/80';
 }
 
-export function getDifficultyDescriptor(level) {
+export function getDifficultyDescriptor(level: number): string {
   if (level === 1) return 'Foundations';
   if (level === 2) return 'Intermediate';
   return 'Applied';
 }
 
-export function getExerciseKindMeta(kind) {
+export function getExerciseKindMeta(kind: ExerciseKind | string): ExerciseKindMeta {
   if (kind === ExerciseKind.CODE_QUIZ) {
     return {
       label: 'Code Quiz',
@@ -31,13 +37,13 @@ export function getExerciseKindMeta(kind) {
   };
 }
 
-export function formatEvidenceKey(key) {
+export function formatEvidenceKey(key: string): string {
   return String(key)
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function formatEvidenceValue(value) {
+export function formatEvidenceValue(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (value === null || value === undefined) return '—';
   return String(value);

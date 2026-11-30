@@ -9,7 +9,7 @@ import {
   ExerciseKind,
   MockApiError,
   createMockBackend,
-} from './mockBackend.js';
+} from './mockBackend.ts';
 
 function setupAuthenticatedBackend(startTime = 1_700_000_000_000) {
   let currentTime = startTime;
@@ -140,8 +140,10 @@ test('Rule R1 releases progressive hints on HINT_REQUESTED and returns NO_CHANGE
   advanceTime(800);
   const res1 = backend.getTelemetryEvent(ev1.id);
   assert.equal(res1.status, EventStatus.PROCESSED);
+  assert.ok(res1.decision);
   assert.equal(res1.decision.rule_code, 'R1');
   assert.equal(res1.decision.action, AdaptationAction.SHOW_HINT);
+  assert.ok(res1.decision.hint);
   assert.equal(res1.decision.hint.order, 1);
 
   // Request Hint 2
@@ -154,8 +156,10 @@ test('Rule R1 releases progressive hints on HINT_REQUESTED and returns NO_CHANGE
   });
   advanceTime(1300);
   const res2 = backend.getTelemetryEvent(ev2.id);
+  assert.ok(res2.decision);
   assert.equal(res2.decision.rule_code, 'R1');
   assert.equal(res2.decision.action, AdaptationAction.SHOW_HINT);
+  assert.ok(res2.decision.hint);
   assert.equal(res2.decision.hint.order, 2);
 
   // Request Hint 3 (exhausted -> NO_CHANGE)
@@ -168,6 +172,7 @@ test('Rule R1 releases progressive hints on HINT_REQUESTED and returns NO_CHANGE
   });
   advanceTime(1300);
   const res3 = backend.getTelemetryEvent(ev3.id);
+  assert.ok(res3.decision);
   assert.equal(res3.decision.rule_code, 'R1');
   assert.equal(res3.decision.action, AdaptationAction.NO_CHANGE);
   assert.equal(res3.decision.hint, null);
@@ -191,6 +196,7 @@ test('Rule R3 unlocks a hint after 3 consecutive incorrect attempts and resets c
     });
     advanceTime(1300);
     const polled = backend.getTelemetryEvent(res.event.id);
+    assert.ok(polled.decision);
     assert.equal(polled.decision.rule_code, 'R0');
     assert.equal(polled.decision.action, AdaptationAction.NO_CHANGE);
   }
@@ -204,8 +210,10 @@ test('Rule R3 unlocks a hint after 3 consecutive incorrect attempts and resets c
   });
   advanceTime(1300);
   const thirdPolled = backend.getTelemetryEvent(third.event.id);
+  assert.ok(thirdPolled.decision);
   assert.equal(thirdPolled.decision.rule_code, 'R3');
   assert.equal(thirdPolled.decision.action, AdaptationAction.SHOW_HINT);
+  assert.ok(thirdPolled.decision.hint);
   assert.equal(thirdPolled.decision.hint.order, 1);
   assert.equal(
     thirdPolled.decision.reason,
@@ -269,6 +277,7 @@ test('Rule R4 raises target difficulty after 3 clean first-attempt completions a
   });
   advanceTime(1300);
   const seventhPolled = backend.getTelemetryEvent(seventh.event.id);
+  assert.ok(seventhPolled.decision);
   assert.equal(seventhPolled.decision.rule_code, 'R2');
   assert.equal(seventhPolled.decision.action, AdaptationAction.LOWER_DIFFICULTY);
   assert.equal(seventhPolled.decision.previous_difficulty, 2);

@@ -1,16 +1,22 @@
-import React from 'react';
 import { Award, CheckCircle2, Layers } from 'lucide-react';
 import {
   getDifficultyBadgeClasses,
   getDifficultyDescriptor,
-} from '../utils/badgeStyles.js';
+} from '../utils/badgeStyles.ts';
+
+export interface ProgressSummaryProps {
+  totalXp?: number;
+  completedCount?: number;
+  totalExercises?: number;
+  targetDifficulty?: number;
+}
 
 export default function ProgressSummary({
   totalXp = 0,
   completedCount = 0,
   totalExercises = 9,
   targetDifficulty = 1,
-}) {
+}: ProgressSummaryProps) {
   const completionPercent =
     totalExercises > 0 ? Math.round((completedCount / totalExercises) * 100) : 0;
 

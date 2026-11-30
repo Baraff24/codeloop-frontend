@@ -1,37 +1,46 @@
-import React, { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { ArrowRight, Code2, Loader2, Lock } from 'lucide-react';
-import { USE_MOCK, login } from '../services/api.js';
+import { USE_MOCK, login } from '../services/api.ts';
+import type { AuthResponse, LoginCredentials } from '../types/index.ts';
 
-export default function LoginView({ onAuthenticated }) {
+export interface LoginViewProps {
+  onAuthenticated: (authPayload: AuthResponse) => void | Promise<void>;
+}
+
+export default function LoginView({ onAuthenticated }: LoginViewProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const performLogin = async (credentials) => {
+  const performLogin = async (credentials: LoginCredentials) => {
     setError('');
     setIsLoading(true);
     try {
       const authData = await login(credentials);
-      onAuthenticated(authData);
-    } catch (err) {
-      setError(err?.message || 'Sign in failed. Please check your credentials.');
+      await onAuthenticated(authData);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Sign in failed. Please check your credentials.'
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) {
       setError('Enter both your username and password to continue.');
       return;
     }
-    performLogin({ username: username.trim(), password });
+    void performLogin({ username: username.trim(), password });
   };
 
   const handleDemoSignIn = () => {
-    performLogin({ username: 'student_demo', password: 'demo_password' });
+    void performLogin({ username: 'student_demo', password: 'demo_password' });
   };
 
   return (

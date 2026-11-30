@@ -1,13 +1,17 @@
-import React from 'react';
 import { CheckCircle2, Code2, ListChecks } from 'lucide-react';
-import { ExerciseKind } from '../services/api.js';
+import { ExerciseKind, type Exercise } from '../types/index.ts';
 import {
   getDifficultyBadgeClasses,
   getExerciseKindMeta,
-} from '../utils/badgeStyles.js';
-import { highlightPythonLine, renderInlineCode } from '../utils/codeFormat.jsx';
+} from '../utils/badgeStyles.ts';
+import { highlightPythonLine, renderInlineCode } from '../utils/codeFormat.tsx';
 
-export default function ExercisePanel({ exercise, isCompleted }) {
+export interface ExercisePanelProps {
+  exercise: Exercise | null;
+  isCompleted: boolean;
+}
+
+export default function ExercisePanel({ exercise, isCompleted }: ExercisePanelProps) {
   if (!exercise) return null;
 
   const kindMeta = getExerciseKindMeta(exercise.kind);

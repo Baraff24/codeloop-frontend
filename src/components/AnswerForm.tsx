@@ -1,9 +1,27 @@
-import React from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { HelpCircle, Loader2, RefreshCw, Send } from 'lucide-react';
-import { ExerciseKind } from '../services/api.js';
-import { highlightPythonLine } from '../utils/codeFormat.jsx';
+import { ExerciseKind, type Exercise } from '../types/index.ts';
+import { highlightPythonLine } from '../utils/codeFormat.tsx';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+export interface AnswerFormProps {
+  exercise: Exercise | null;
+  selectedOptionId: string;
+  slotValues: Record<string, string>;
+  onSelectOption: (optionId: string) => void;
+  onChangeSlot: (slotId: string, value: string) => void;
+  onSubmit: () => void;
+  onRetrySubmit: () => void;
+  onRequestHint: () => void;
+  isSubmitting: boolean;
+  isRequestingHint: boolean;
+  hintsExhausted: boolean;
+  submitError: string;
+  isConflictError: boolean;
+  onResetConflict: () => void;
+  feedbackSlot?: ReactNode;
+}
 
 export default function AnswerForm({
   exercise,
@@ -21,7 +39,7 @@ export default function AnswerForm({
   isConflictError,
   onResetConflict,
   feedbackSlot = null,
-}) {
+}: AnswerFormProps) {
   if (!exercise) return null;
 
   const isCodeQuiz = exercise.kind === ExerciseKind.CODE_QUIZ;
@@ -31,7 +49,7 @@ export default function AnswerForm({
     ? Boolean(selectedOptionId)
     : (exercise.slots || []).every((slot) => String(slotValues[slot.id] || '').trim().length > 0);
 
-  const handleFormSubmit = (e) => {
+  const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!canSubmit || isSubmitting) return;
     onSubmit();

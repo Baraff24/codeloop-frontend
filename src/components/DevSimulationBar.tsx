@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, FastForward, SlidersHorizontal } from 'lucide-react';
 import {
   LATENCY_MODES,
@@ -6,12 +6,21 @@ import {
   fastForwardMockCooldown,
   getMockSimulationSnapshot,
   setMockLatencyMode,
-} from '../services/api.js';
+} from '../services/api.ts';
+import type { LatencyModeKey, SimulationSnapshot } from '../types/index.ts';
 
-export default function DevSimulationBar({ activeSessionId, refreshTrigger }) {
+export interface DevSimulationBarProps {
+  activeSessionId: string | null;
+  refreshTrigger: number;
+}
+
+export default function DevSimulationBar({
+  activeSessionId,
+  refreshTrigger,
+}: DevSimulationBarProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [jsonTab, setJsonTab] = useState('event'); // 'event' | 'decision'
-  const [snapshot, setSnapshot] = useState(() =>
+  const [jsonTab, setJsonTab] = useState<'event' | 'decision'>('event');
+  const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(() =>
     USE_MOCK ? getMockSimulationSnapshot(activeSessionId) : null
   );
   const [cooldownMessage, setCooldownMessage] = useState('');
@@ -30,7 +39,7 @@ export default function DevSimulationBar({ activeSessionId, refreshTrigger }) {
   // Strictly hidden when USE_MOCK === false
   if (!USE_MOCK || !snapshot) return null;
 
-  const handleLatencyChange = (modeKey) => {
+  const handleLatencyChange = (modeKey: LatencyModeKey) => {
     setMockLatencyMode(modeKey);
     setSnapshot(getMockSimulationSnapshot(activeSessionId));
   };

@@ -1,14 +1,20 @@
-import React from 'react';
 import { ArrowRight, CheckCircle2, XCircle } from 'lucide-react';
-import { AttemptOutcome } from '../services/api.js';
-import { renderInlineCode } from '../utils/codeFormat.jsx';
+import { AttemptOutcome, type SubmitAttemptResponse } from '../types/index.ts';
+import { renderInlineCode } from '../utils/codeFormat.tsx';
+
+export interface FeedbackPanelProps {
+  attemptResult: SubmitAttemptResponse | null;
+  hasNextExercise: boolean;
+  nextExerciseLabel?: string;
+  onNextExercise: () => void;
+}
 
 export default function FeedbackPanel({
   attemptResult,
   hasNextExercise,
   nextExerciseLabel,
   onNextExercise,
-}) {
+}: FeedbackPanelProps) {
   if (!attemptResult) return null;
 
   const { attempt, xp_awarded, first_completion } = attemptResult;
