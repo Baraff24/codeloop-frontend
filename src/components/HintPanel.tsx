@@ -3,7 +3,7 @@ import {
   RefreshCw,
   TrendingDown,
   TrendingUp,
-} from 'lucide-react';
+} from './Icons.tsx';
 import {
   AdaptationAction,
   type AdaptationDecision,

@@ -1,4 +1,4 @@
-import { CheckCircle2, Code2, ListChecks } from 'lucide-react';
+import { CheckCircle2, Code2, ListChecks } from './Icons.tsx';
 import { ExerciseKind, type Exercise } from '../types/index.ts';
 import {
   getDifficultyBadgeClasses,

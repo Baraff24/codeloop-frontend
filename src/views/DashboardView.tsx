@@ -7,7 +7,7 @@ import {
   Loader2,
   LogOut,
   Play,
-} from 'lucide-react';
+} from '../components/Icons.tsx';
 import ProgressSummary from '../components/ProgressSummary.tsx';
 import { getExercises } from '../services/api.ts';
 import type {

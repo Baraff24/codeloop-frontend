@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2 } from './components/Icons.tsx';
 import DevSimulationBar from './components/DevSimulationBar.tsx';
 import {
   USE_MOCK,

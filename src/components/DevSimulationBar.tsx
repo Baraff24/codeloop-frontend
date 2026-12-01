@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, FastForward, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronUp, FastForward, SlidersHorizontal } from './Icons.tsx';
 import {
   LATENCY_MODES,
   USE_MOCK,

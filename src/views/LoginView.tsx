@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Code2, Loader2, Lock } from 'lucide-react';
+import { ArrowRight, Code2, Loader2, Lock } from '../components/Icons.tsx';
 import { USE_MOCK, login } from '../services/api.ts';
 import type { AuthResponse, LoginCredentials } from '../types/index.ts';
 

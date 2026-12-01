@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
-import { HelpCircle, Loader2, RefreshCw, Send } from 'lucide-react';
+import { HelpCircle, Loader2, RefreshCw, Send } from './Icons.tsx';
 import { ExerciseKind, type Exercise } from '../types/index.ts';
 import { highlightPythonLine } from '../utils/codeFormat.tsx';
 
