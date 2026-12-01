@@ -9,7 +9,7 @@ import {
   Hash,
   Play,
   TrendingUp,
-} from 'lucide-react';
+} from '../components/Icons.tsx';
 import {
   AdaptationAction,
   type RuleCode,

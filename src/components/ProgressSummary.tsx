@@ -1,4 +1,4 @@
-import { Award, CheckCircle2, Layers } from 'lucide-react';
+import { Award, CheckCircle2, Layers } from './Icons.tsx';
 import {
   getDifficultyBadgeClasses,
   getDifficultyDescriptor,

@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, XCircle } from './Icons.tsx';
 import { AttemptOutcome, type SubmitAttemptResponse } from '../types/index.ts';
 import { renderInlineCode } from '../utils/codeFormat.tsx';
 

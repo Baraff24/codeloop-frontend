@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Code2, LogOut, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Code2, LogOut, TrendingDown, TrendingUp } from '../components/Icons.tsx';
 import AnswerForm from '../components/AnswerForm.tsx';
 import ExercisePanel from '../components/ExercisePanel.tsx';
 import FeedbackPanel from '../components/FeedbackPanel.tsx';
