@@ -29,7 +29,9 @@ import {
   type SessionRecapData,
 } from './types/index.ts';
 import DashboardView from './views/DashboardView.tsx';
+import HomeView from './views/HomeView.tsx';
 import LoginView from './views/LoginView.tsx';
+import RegisterView from './views/RegisterView.tsx';
 import SessionRecapView from './views/SessionRecapView.tsx';
 import SessionWorkspace from './views/SessionWorkspace.tsx';
 
@@ -80,6 +82,15 @@ function withEventHistory(
 }
 
 export default function App() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const startDemo = USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1';
+
+  if (path === '/register' && !USE_MOCK) return <RegisterView />;
+  if (path === '/login' || path === '/app' || startDemo) return <PracticeApp startDemo={startDemo} />;
+  return <HomeView demo={USE_MOCK} />;
+}
+
+function PracticeApp({ startDemo }: { startDemo: boolean }) {
   const [view, setView] = useState<AppView>('loading');
   const [auth, setAuth] = useState<AuthResponse | null>(null);
   const [progress, setProgress] = useState(EMPTY_PROGRESS);
@@ -111,6 +122,7 @@ export default function App() {
     setProgress(progressData);
     setExercises(catalog);
     setActiveSession(session);
+    window.history.replaceState(null, '', '/app');
     setView('dashboard');
   }, []);
 
@@ -118,15 +130,18 @@ export default function App() {
     setBootstrapError('');
     try {
       let me = await getMe();
-      if (!me && USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1') {
+      if (!me && startDemo) {
         me = await login('student_demo', 'demo_password');
       }
       if (me) await loadAuthenticatedData(me);
-      else setView('login');
+      else {
+        window.history.replaceState(null, '', '/login');
+        setView('login');
+      }
     } catch (error) {
       setBootstrapError(error instanceof Error ? error.message : 'Unable to load CodeLoop.');
     }
-  }, [loadAuthenticatedData]);
+  }, [loadAuthenticatedData, startDemo]);
 
   useEffect(() => { void bootstrap(); }, [bootstrap]);
 
@@ -141,6 +156,7 @@ export default function App() {
     setSelectedExerciseId(null);
     setSessionAttempts([]);
     setSessionRecap(null);
+    window.history.replaceState(null, '', '/login');
     setView('login');
   }, []);
 

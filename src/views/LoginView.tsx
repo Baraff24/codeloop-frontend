@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Code2, Loader2, Lock } from '../components/Icons.tsx';
+import PublicHeader from '../components/PublicHeader.tsx';
 import { USE_MOCK, login } from '../services/api.ts';
 import type { AuthResponse } from '../types/index.ts';
 
@@ -41,19 +42,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
 
   return (
     <div className="min-h-screen bg-slate-50 bg-dot-grid flex flex-col">
-      <header className="sticky top-0 z-30 h-14 bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="bg-indigo-600 text-white p-1.5 rounded-lg shadow-xs shrink-0">
-            <Code2 className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
-            CodeLoop
-          </span>
-        </div>
-        <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
-          Adaptive Python Practice
-        </span>
-      </header>
+      <PublicHeader />
 
       <main className="flex-1 flex items-center justify-center px-4 py-12 pb-24">
         <div className="w-full max-w-md space-y-6">
@@ -163,6 +152,14 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                 <span>Sign in with credentials</span>
               </button>
             </form>
+            {USE_MOCK ? null : (
+              <p className="border-t border-slate-200 pt-4 text-center text-sm text-slate-600">
+                New to CodeLoop?{' '}
+                <a href="/register" className="rounded font-semibold text-indigo-700 hover:text-indigo-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600">
+                  Create an account
+                </a>
+              </p>
+            )}
           </div>
         </div>
       </main>

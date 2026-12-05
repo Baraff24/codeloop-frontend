@@ -276,6 +276,18 @@ function toAuthResponse({ user }: BrowserTokens): AuthResponse {
   return { user: { ...details, id: String(pk) }, profile: null };
 }
 
+export async function register({ username, email, password, confirmPassword }: {
+  username: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+}): Promise<void> {
+  await request('/auth/registration/', {
+    method: 'POST',
+    body: { username, email, password1: password, password2: confirmPassword },
+  });
+}
+
 export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);

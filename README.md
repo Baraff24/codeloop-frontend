@@ -12,7 +12,7 @@ Adaptive Python tutoring frontend built with React, Vite, and Tailwind CSS.
    npm run dev
    ```
 
-3. Open [http://localhost:3000](http://localhost:3000) and sign in with the verified email address and password. The seeded account uses `demo@codeloop.example`.
+3. Open [http://localhost:3000](http://localhost:3000). Create an account from the home or sign-in page, then follow the verification link before signing in. With the local console email backend, find the link in `docker compose logs app`. You can also sign in directly with the verified demo account `demo@codeloop.example`.
 
 Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API_TARGET` in `.env.local` if Django listens on another address. The browser sends a short-lived access JWT in the `Authorization: Bearer` header. The refresh JWT stays in an HttpOnly cookie. The client renews the access token on reload or after an expired-token response. Login, refresh, and logout send a CSRF token.
 
