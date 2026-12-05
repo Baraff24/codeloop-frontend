@@ -20,16 +20,24 @@ import {
   type SimulationSnapshot,
   type SubmitAttemptRequest,
   type SubmitAttemptResponse,
+  type User,
 } from '../types/index.ts';
 
 export const USE_MOCK = import.meta.env?.VITE_USE_MOCK === 'true';
 const API_BASE = '/api/v1';
-let csrfToken: string | null = null;
+export const AUTH_EXPIRED_EVENT = 'codeloop:auth-expired';
 
-interface BrowserSession {
-  authenticated: boolean;
+interface BrowserTokens {
+  access: string;
+  session_id: string;
   csrf_token: string;
+  user: User;
 }
+
+let browserTokens: BrowserTokens | null = null;
+let csrfToken: string | null = null;
+let refreshInFlight: Promise<BrowserTokens | null> | null = null;
+let pendingCookieOperation: Promise<unknown> = Promise.resolve();
 
 interface Page<T> {
   next: string | null;
@@ -79,15 +87,18 @@ interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
   signal?: AbortSignal;
+  token?: string;
+  csrf?: string;
 }
 
 async function request<T>(
   path: string,
-  { method = 'GET', body, signal }: RequestOptions = {}
+  { method = 'GET', body, signal, token, csrf }: RequestOptions = {}
 ): Promise<{ data: T; status: number }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (method === 'POST' && csrfToken) headers['X-CSRFToken'] = csrfToken;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (csrf) headers['X-CSRFToken'] = csrf;
 
   const timeout = AbortSignal.timeout(10_000);
   let response: Response;
@@ -132,27 +143,93 @@ async function request<T>(
   return { data: data as T, status: response.status };
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return (await request<T>(path, { signal })).data;
+function withCookieLock<T>(callback: () => Promise<T>): Promise<T> {
+  const operation = pendingCookieOperation.then(() =>
+    typeof navigator !== 'undefined' && navigator.locks
+      ? navigator.locks.request('codeloop-jwt-cookie', callback)
+      : callback()
+  );
+  pendingCookieOperation = operation.catch(() => undefined);
+  return operation;
 }
 
-async function getBrowserSession(): Promise<BrowserSession> {
-  const session = await get<BrowserSession>('/auth/session/');
-  csrfToken = session.csrf_token;
-  return session;
+async function readCsrfToken(): Promise<string> {
+  const { data } = await request<{ csrf_token: string }>('/auth/jwt/csrf/');
+  return data.csrf_token;
 }
 
-async function post<T>(path: string, body?: unknown) {
+async function postWithCookie<T>(path: string, body?: unknown) {
+  csrfToken ??= await readCsrfToken();
   try {
-    return await request<T>(path, { method: 'POST', body });
+    return await request<T>(path, { method: 'POST', body, csrf: csrfToken });
   } catch (error) {
-    // Django rejected this write before processing it. A new tab may have rotated the token.
-    if (!(error instanceof ApiError) || error.status !== 403 || !/^CSRF Failed:/i.test(error.message)) {
-      throw error;
-    }
-    await getBrowserSession();
-    return request<T>(path, { method: 'POST', body });
+    // Another tab may have rotated the CSRF cookie during login.
+    if (!(error instanceof ApiError) || error.status !== 403 || error.data) throw error;
+    csrfToken = await readCsrfToken();
+    return request<T>(path, { method: 'POST', body, csrf: csrfToken });
   }
+}
+
+function expireSignIn() {
+  const hadTokens = browserTokens !== null;
+  browserTokens = null;
+  if (hadTokens && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
+}
+
+function refreshTokens(): Promise<BrowserTokens | null> {
+  if (refreshInFlight) return refreshInFlight;
+
+  const expectedSession = browserTokens?.session_id;
+  refreshInFlight = withCookieLock(async () => {
+    try {
+      const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/refresh/');
+      csrfToken = data.csrf_token;
+      // A stale tab must never retry its requests against a different browser login.
+      if (expectedSession && expectedSession !== data.session_id) {
+        expireSignIn();
+        return null;
+      }
+      browserTokens = data;
+      return data;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      expireSignIn();
+      return null;
+    }
+  }).finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
+async function authorizedRequest<T>(path: string, options: RequestOptions = {}) {
+  const original = browserTokens;
+  if (!original) throw new ApiError(401, 'Sign in to continue.');
+
+  let result: { data: T; status: number };
+  try {
+    result = await request<T>(path, { ...options, token: original.access });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401 || options.signal?.aborted) throw error;
+    const current = browserTokens;
+    if (current?.session_id !== original.session_id) throw error;
+    const refreshed = original.access === current.access ? await refreshTokens() : current;
+    if (refreshed?.session_id !== original.session_id) throw error;
+    result = await request<T>(path, { ...options, token: refreshed.access });
+  }
+
+  if (browserTokens?.session_id !== original.session_id) {
+    throw new ApiError(401, 'Your sign-in has changed.');
+  }
+  return result;
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return (await authorizedRequest<T>(path, { signal })).data;
+}
+
+function post<T>(path: string, body?: unknown) {
+  return authorizedRequest<T>(path, { method: 'POST', body });
 }
 
 async function collectPages<T>(first: Page<T>, pathname: string, signal?: AbortSignal): Promise<T[]> {
@@ -196,11 +273,13 @@ export async function login({ username, password }: LoginCredentials): Promise<A
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username, password }), 140);
   }
-  await getBrowserSession();
-  const credentials = username.includes('@') ? { email: username, password } : { username, password };
-  const { data } = await post<BrowserSession>('/auth/session/login/', credentials);
-  csrfToken = data.csrf_token;
-  return { user: null, profile: null };
+  return withCookieLock(async () => {
+    const credentials = username.includes('@') ? { email: username, password } : { username, password };
+    const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/login/', credentials);
+    browserTokens = data;
+    csrfToken = data.csrf_token;
+    return { user: data.user, profile: null };
+  });
 }
 
 export async function logout(): Promise<void> {
@@ -208,8 +287,11 @@ export async function logout(): Promise<void> {
     await runMock(() => defaultMockBackend.logout(), 80);
     return;
   }
-  await post<void>('/auth/session/logout/');
-  csrfToken = null;
+  await withCookieLock(async () => {
+    await postWithCookie<void>('/auth/jwt/logout/');
+    browserTokens = null;
+    csrfToken = null;
+  });
 }
 
 export async function getMe(): Promise<AuthResponse | null> {
@@ -221,8 +303,8 @@ export async function getMe(): Promise<AuthResponse | null> {
       throw error;
     }
   }
-  const session = await getBrowserSession();
-  return session.authenticated ? { user: null, profile: null } : null;
+  const tokens = browserTokens ?? await refreshTokens();
+  return tokens ? { user: tokens.user, profile: null } : null;
 }
 
 export async function getProgress(): Promise<ProgressResponse> {

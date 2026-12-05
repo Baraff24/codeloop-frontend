@@ -3,6 +3,7 @@ import { Loader2 } from './components/Icons.tsx';
 import DevSimulationBar from './components/DevSimulationBar.tsx';
 import {
   ApiError,
+  AUTH_EXPIRED_EVENT,
   USE_MOCK,
   closeSession,
   createSession,
@@ -110,6 +111,7 @@ export default function App() {
       getActiveSession(),
     ]);
     if (run !== authLoad.current) return;
+    setActionError('');
     setAuth(payload);
     setProgress(progressData);
     setExercises(catalog);
@@ -135,19 +137,33 @@ export default function App() {
 
   const bumpSimulation = useCallback(() => setSimulationTick((tick) => tick + 1), []);
 
+  const clearAuthenticatedData = useCallback(() => {
+    authLoad.current += 1;
+    setAuth(null);
+    setProgress(EMPTY_PROGRESS);
+    setExercises([]);
+    setActiveSession(null);
+    setSelectedExerciseId(null);
+    setSessionAttempts([]);
+    setSessionRecap(null);
+    setView('login');
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      clearAuthenticatedData();
+      setActionError('Your sign-in expired. Sign in again to continue.');
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+  }, [clearAuthenticatedData]);
+
   const handleLogout = async () => {
     setIsSigningOut(true);
     setActionError('');
     try {
       await logout();
-      setAuth(null);
-      setProgress(EMPTY_PROGRESS);
-      setExercises([]);
-      setActiveSession(null);
-      setSelectedExerciseId(null);
-      setSessionAttempts([]);
-      setSessionRecap(null);
-      setView('login');
+      clearAuthenticatedData();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Unable to sign out. Please retry.');
     } finally {

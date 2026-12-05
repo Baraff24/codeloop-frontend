@@ -14,7 +14,7 @@ Adaptive Python tutoring frontend built with React, Vite, and Tailwind CSS.
 
 3. Open [http://localhost:3000](http://localhost:3000) and sign in with the verified account.
 
-Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API_TARGET` in `.env.local` if Django listens on another address. The browser uses its own origin for Django's session cookie and CSRF requests.
+Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API_TARGET` in `.env.local` if Django listens on another address. The browser sends a short-lived access JWT in the `Authorization: Bearer` header. The refresh JWT stays in an HttpOnly cookie. The client renews the access token on reload or after an expired-token response. Login, refresh, and logout send a CSRF token.
 
 ## Build and preview
 
