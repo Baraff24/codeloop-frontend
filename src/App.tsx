@@ -124,7 +124,7 @@ export default function App() {
     try {
       let me = await getMe();
       if (!me && USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1') {
-        me = await login({ username: 'student_demo', password: 'demo_password' });
+        me = await login('student_demo', 'demo_password');
       }
       if (me) await loadAuthenticatedData(me);
       else setView('login');

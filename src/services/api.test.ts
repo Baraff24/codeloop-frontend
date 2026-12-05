@@ -29,6 +29,10 @@ test('retries concurrent expired requests after one refresh and preserves the su
       case '/api/v1/auth/jwt/login/':
         assert.equal(headers.get('X-CSRFToken'), 'csrf-before-login');
         assert.equal(headers.get('Authorization'), null);
+        assert.deepEqual(JSON.parse(String(options.body)), {
+          email: user.email,
+          password: 'test-password',
+        });
         return json(jwt('same-sign-in', 'access-original'));
       case '/api/v1/auth/jwt/refresh/':
         assert.equal(headers.get('X-CSRFToken'), 'csrf-after-login');
@@ -53,7 +57,7 @@ test('retries concurrent expired requests after one refresh and preserves the su
     }
   });
 
-  await login({ username: user.username, password: 'test-password' });
+  await login(user.email, 'test-password');
   try {
     const [submission, exercises] = await Promise.all([submitAttempt(payload), getExercises()]);
     assert.equal(submission.event.id, 'event');

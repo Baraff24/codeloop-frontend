@@ -1,23 +1,23 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Code2, Loader2, Lock } from '../components/Icons.tsx';
 import { USE_MOCK, login } from '../services/api.ts';
-import type { AuthResponse, LoginCredentials } from '../types/index.ts';
+import type { AuthResponse } from '../types/index.ts';
 
 export interface LoginViewProps {
   onAuthenticated: (authPayload: AuthResponse) => void | Promise<void>;
 }
 
 export default function LoginView({ onAuthenticated }: LoginViewProps) {
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const performLogin = async (credentials: LoginCredentials) => {
+  const performLogin = async (loginIdentifier: string, loginPassword: string) => {
     setError('');
     setIsLoading(true);
     try {
-      const authData = await login(credentials);
+      const authData = await login(loginIdentifier, loginPassword);
       await onAuthenticated(authData);
     } catch (err: unknown) {
       setError(
@@ -32,15 +32,11 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!username.trim() || !password) {
-      setError('Enter your username or email and password to continue.');
-      return;
-    }
-    void performLogin({ username: username.trim(), password });
+    void performLogin(identifier.trim(), password);
   };
 
   const handleDemoSignIn = () => {
-    void performLogin({ username: 'student_demo', password: 'demo_password' });
+    void performLogin('student_demo', 'demo_password');
   };
 
   return (
@@ -100,21 +96,24 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <label
-                  htmlFor="login-username"
+                  htmlFor="login-identifier"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  {USE_MOCK ? 'Username' : 'Username or email'}
+                  {USE_MOCK ? 'Username' : 'Email address'}
                 </label>
                 <input
-                  id="login-username"
-                  name="username"
-                  type="text"
+                  id="login-identifier"
+                  name={USE_MOCK ? 'username' : 'email'}
+                  type={USE_MOCK ? 'text' : 'email'}
                   autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  value={identifier}
+                  onChange={(event) => setIdentifier(event.target.value)}
                   disabled={isLoading}
                   placeholder={USE_MOCK ? 'student_demo' : undefined}
                   className="block w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
@@ -133,6 +132,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   name="password"
                   type="password"
                   autoComplete="current-password"
+                  required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isLoading}

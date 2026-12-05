@@ -13,7 +13,6 @@ import {
   type ExerciseQueryParams,
   type LatencyModeKey,
   type LearningEventDetail,
-  type LoginCredentials,
   type ProgressEntry,
   type ProgressResponse,
   type Session,
@@ -269,13 +268,15 @@ function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
   });
 }
 
-export async function login({ username, password }: LoginCredentials): Promise<AuthResponse> {
+export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
-    return runMock(() => defaultMockBackend.login({ username, password }), 140);
+    return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);
   }
   return withCookieLock(async () => {
-    const credentials = username.includes('@') ? { email: username, password } : { username, password };
-    const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/login/', credentials);
+    const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/login/', {
+      email: identifier,
+      password,
+    });
     browserTokens = data;
     csrfToken = data.csrf_token;
     return { user: data.user, profile: null };
