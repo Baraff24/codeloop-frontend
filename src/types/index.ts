@@ -87,8 +87,8 @@ export interface LoginCredentials {
 }
 
 export interface AuthResponse {
-  user: User;
-  profile: StudentProfile;
+  user: User | null;
+  profile: StudentProfile | null;
 }
 
 export interface LogoutResponse {
@@ -113,11 +113,11 @@ export interface Exercise {
   kind: ExerciseKind;
   difficulty: number;
   prompt: string;
-  code_snippet: string;
+  code_snippet?: string;
   options: ExerciseOption[] | null;
-  slots: ExerciseSlot[] | null;
+  slots?: ExerciseSlot[] | null;
   base_xp: number;
-  is_active: boolean;
+  is_active?: boolean;
 }
 
 export interface ExerciseQueryParams {
@@ -142,11 +142,11 @@ export interface AdaptationNotice {
 }
 
 export interface ProgressEntry {
-  id: string;
+  id?: string;
   exercise_id: string;
   exercise_title: string;
-  topic: string;
-  difficulty: number;
+  topic?: string;
+  difficulty?: number;
   completed_at: string;
   xp_awarded: number;
 }
@@ -161,7 +161,7 @@ export type EvidenceValue = string | number | boolean | null;
 export type EvidenceMap = Record<string, EvidenceValue>;
 
 export interface AdaptationDecision {
-  id: string;
+  id?: string;
   action: AdaptationAction;
   rule_code: RuleCode;
   policy_version: string;
@@ -185,7 +185,8 @@ export interface AuthoritativeDecisionRecord {
 export interface Session {
   id: string;
   status: SessionStatus;
-  initial_difficulty: number;
+  topic?: string;
+  initial_difficulty?: number;
   current_difficulty: number;
   started_at: string;
   ended_at: string | null;
@@ -199,11 +200,11 @@ export type AttemptAnswer =
   | { selected_option_id: string }
   | { slots: Record<string, string> };
 
-export interface SubmitAttemptRequest {
+export interface SubmitAttemptRequest<T = AttemptAnswer> {
   session_id: string;
   exercise_id: string;
   submission_key: string;
-  answer: AttemptAnswer;
+  answer: T;
 }
 
 export interface Attempt {
@@ -220,22 +221,25 @@ export interface LearningEventSummary {
   exercise_id: string;
   sequence_number: number;
   kind: EventKind;
-  source: EventSource;
+  source?: EventSource;
   status: EventStatus;
 }
+
+export type EventAcceptance = Pick<LearningEventSummary, 'id' | 'status' | 'sequence_number'>;
 
 export interface LearningEventDetail extends LearningEventSummary {
   received_at: string;
   processed_at: string | null;
+  blocked_by_event_id?: string | null;
   decision: AdaptationDecision | null;
 }
 
 export interface SubmitAttemptResponse {
   attempt: Attempt;
   xp_awarded: number;
-  total_xp: number;
+  total_xp?: number;
   first_completion: boolean;
-  event: LearningEventSummary;
+  event: Pick<LearningEventSummary, 'id'>;
   idempotent_replay?: boolean;
 }
 
@@ -249,6 +253,7 @@ export interface CreateTelemetryEventRequest {
 
 export interface SessionAttemptEntry {
   attempt: Attempt;
+  event_id: string;
   exercise_id: string;
   exercise_title: string;
   xp_awarded: number;
@@ -271,7 +276,8 @@ export interface SessionRecapData {
   finalDifficulty: number;
   attemptsCount: number;
   completedInSessionCount: number;
-  sessionXpEarned: number;
+  sessionXpEarned: number | null;
+  historyStatus?: string;
   decisions: SessionRecapDecisionItem[];
 }
 

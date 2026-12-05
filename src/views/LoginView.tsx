@@ -32,8 +32,8 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!username.trim() || !password.trim()) {
-      setError('Enter both your username and password to continue.');
+    if (!username.trim() || !password) {
+      setError('Enter your username or email and password to continue.');
       return;
     }
     void performLogin({ username: username.trim(), password });
@@ -106,7 +106,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   htmlFor="login-username"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Username
+                  {USE_MOCK ? 'Username' : 'Username or email'}
                 </label>
                 <input
                   id="login-username"
@@ -116,7 +116,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={isLoading}
-                  placeholder="student_demo"
+                  placeholder={USE_MOCK ? 'student_demo' : undefined}
                   className="block w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
               </div>

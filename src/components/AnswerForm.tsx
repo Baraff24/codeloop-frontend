@@ -9,15 +9,21 @@ export interface AnswerFormProps {
   exercise: Exercise | null;
   selectedOptionId: string;
   slotValues: Record<string, string>;
+  textAnswer: string;
   onSelectOption: (optionId: string) => void;
   onChangeSlot: (slotId: string, value: string) => void;
+  onChangeText: (value: string) => void;
   onSubmit: () => void;
   onRetrySubmit: () => void;
   onRequestHint: () => void;
   isSubmitting: boolean;
   isRequestingHint: boolean;
+  disabled: boolean;
+  isPolling: boolean;
   hintsExhausted: boolean;
   submitError: string;
+  canRetrySubmission: boolean;
+  hintError: string;
   isConflictError: boolean;
   onResetConflict: () => void;
   feedbackSlot?: ReactNode;
@@ -27,15 +33,21 @@ export default function AnswerForm({
   exercise,
   selectedOptionId,
   slotValues,
+  textAnswer,
   onSelectOption,
   onChangeSlot,
+  onChangeText,
   onSubmit,
   onRetrySubmit,
   onRequestHint,
   isSubmitting,
   isRequestingHint,
+  disabled,
+  isPolling,
   hintsExhausted,
   submitError,
+  canRetrySubmission,
+  hintError,
   isConflictError,
   onResetConflict,
   feedbackSlot = null,
@@ -45,13 +57,18 @@ export default function AnswerForm({
   const isCodeQuiz = exercise.kind === ExerciseKind.CODE_QUIZ;
   const isGuided = exercise.kind === ExerciseKind.GUIDED_COMPLETION;
 
+  const hasSlots = Boolean(exercise.slots?.length);
   const canSubmit = isCodeQuiz
     ? Boolean(selectedOptionId)
-    : (exercise.slots || []).every((slot) => String(slotValues[slot.id] || '').trim().length > 0);
+    : hasSlots
+      ? exercise.slots?.every((slot) => Boolean(slotValues[slot.id]?.trim()))
+      : Boolean(textAnswer.trim()) && textAnswer.length <= 4000;
+
+  const disableActions = disabled || isPolling;
 
   const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!canSubmit || isSubmitting) return;
+    if (!canSubmit || disableActions || isConflictError) return;
     onSubmit();
   };
 
@@ -92,7 +109,7 @@ export default function AnswerForm({
                     id={`guided-${exercise.id}-${slotId}`}
                     type="text"
                     value={value}
-                    disabled={isSubmitting}
+                    disabled={disabled}
                     onChange={(e) => onChangeSlot(slotId, e.target.value)}
                     placeholder={slotMeta.placeholder}
                     aria-label={slotMeta.label}
@@ -118,7 +135,7 @@ export default function AnswerForm({
   return (
     <form onSubmit={handleFormSubmit} className="space-y-3.5" noValidate>
       {isCodeQuiz && (
-        <fieldset className="space-y-2" disabled={isSubmitting}>
+        <fieldset className="space-y-2" disabled={disabled}>
           <legend className="text-xs font-medium text-slate-600 mb-1.5">
             Select your answer
           </legend>
@@ -166,7 +183,7 @@ export default function AnswerForm({
         </fieldset>
       )}
 
-      {isGuided && (
+      {isGuided && hasSlots && (
         <div className="space-y-2.5">
           <div className="rounded-xl bg-zinc-950 ring-1 ring-zinc-800 shadow-sm overflow-hidden">
             <div className="flex items-center justify-between px-3.5 py-2 bg-zinc-900/70 border-b border-zinc-800/90">
@@ -210,6 +227,24 @@ export default function AnswerForm({
         </div>
       )}
 
+      {isGuided && !hasSlots && (
+        <div className="space-y-2">
+          <label htmlFor="guided-answer" className="text-sm font-medium text-slate-700">Your Python answer</label>
+          <textarea
+            id="guided-answer"
+            className="block w-full resize-y rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            rows={4}
+            maxLength={4000}
+            value={textAnswer}
+            disabled={disabled}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            onChange={(event) => onChangeText(event.target.value)}
+          />
+        </div>
+      )}
+
       {submitError && (
         <div
           role="alert"
@@ -220,14 +255,16 @@ export default function AnswerForm({
             <button
               type="button"
               onClick={onResetConflict}
+              disabled={disableActions || !canSubmit}
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               Reset &amp; submit as new attempt
             </button>
-          ) : (
+          ) : canRetrySubmission && (
             <button
               type="button"
               onClick={onRetrySubmit}
+              disabled={disableActions || !canSubmit}
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -237,13 +274,19 @@ export default function AnswerForm({
         </div>
       )}
 
+      {hintError && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          {hintError}
+        </p>
+      )}
+
       {feedbackSlot}
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={!canSubmit || isSubmitting}
+            disabled={!canSubmit || disableActions || isConflictError}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
           >
             {isSubmitting ? (
@@ -262,7 +305,7 @@ export default function AnswerForm({
           <button
             type="button"
             onClick={onRequestHint}
-            disabled={isRequestingHint || isSubmitting || hintsExhausted}
+            disabled={disableActions || hintsExhausted}
             title="Request the next prepared hint for this exercise (no XP penalty)"
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
           >
@@ -274,7 +317,7 @@ export default function AnswerForm({
             ) : (
               <>
                 <HelpCircle className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                {hintsExhausted ? 'All Hints Released' : 'Request Hint'}
+                {hintsExhausted ? 'All Hints Released' : hintError ? 'Retry Hint Request' : 'Request Hint'}
               </>
             )}
           </button>

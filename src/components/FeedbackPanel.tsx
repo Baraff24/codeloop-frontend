@@ -6,6 +6,7 @@ export interface FeedbackPanelProps {
   attemptResult: SubmitAttemptResponse | null;
   hasNextExercise: boolean;
   nextExerciseLabel?: string;
+  nextDisabled?: boolean;
   onNextExercise: () => void;
 }
 
@@ -13,6 +14,7 @@ export default function FeedbackPanel({
   attemptResult,
   hasNextExercise,
   nextExerciseLabel,
+  nextDisabled,
   onNextExercise,
 }: FeedbackPanelProps) {
   if (!attemptResult) return null;
@@ -69,7 +71,8 @@ export default function FeedbackPanel({
               <button
                 type="button"
                 onClick={onNextExercise}
-                className={`group inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1 ${
+                disabled={nextDisabled}
+                className={`group inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-all disabled:opacity-50 whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1 ${
                   isCorrect
                     ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99]'
                     : 'bg-white border border-rose-200 text-slate-800 shadow-xs hover:bg-slate-50'

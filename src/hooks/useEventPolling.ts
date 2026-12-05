@@ -53,7 +53,7 @@ export function useEventPolling({
   const callbacksRef = useRef({ onProcessed, onFailed, onTimeout });
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
   const activeRunIdRef = useRef(0);
   const mountedRef = useRef(true);
   const startedAtRef = useRef(0);
@@ -78,7 +78,8 @@ export function useEventPolling({
   const stopPolling = useCallback(() => {
     activeRunIdRef.current += 1;
     clearScheduledTimer();
-    inFlightRef.current = false;
+    requestRef.current?.abort();
+    requestRef.current = null;
   }, [clearScheduledTimer]);
 
   const resetPolling = useCallback(() => {
@@ -99,23 +100,20 @@ export function useEventPolling({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      activeRunIdRef.current += 1;
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      stopPolling();
     };
-  }, []);
+  }, [stopPolling]);
 
   const executePollStep = useCallback(
     async (eventId: string, runId: number, singleShot = false): Promise<void> => {
-      if (!mountedRef.current || activeRunIdRef.current !== runId || inFlightRef.current) {
+      if (!mountedRef.current || activeRunIdRef.current !== runId || requestRef.current) {
         return;
       }
 
-      inFlightRef.current = true;
+      const controller = new AbortController();
+      requestRef.current = controller;
       try {
-        const polledEvent = await getTelemetryEvent(eventId);
+        const polledEvent = await getTelemetryEvent(eventId, controller.signal);
 
         if (!mountedRef.current || activeRunIdRef.current !== runId) {
           return;
@@ -127,7 +125,8 @@ export function useEventPolling({
           polledEvent.exercise_id !== exerciseIdRef.current
         ) {
           activeRunIdRef.current += 1;
-          clearScheduledTimer();
+          setPollStatus('failed');
+          setErrorMessage('The server returned an event for a different exercise or session.');
           return;
         }
 
@@ -140,11 +139,13 @@ export function useEventPolling({
           return;
         }
 
-        if (polledEvent.status === EventStatus.FAILED) {
+        if (polledEvent.status === EventStatus.FAILED || polledEvent.blocked_by_event_id) {
           activeRunIdRef.current += 1;
           clearScheduledTimer();
           setPollStatus('failed');
-          setErrorMessage('Adaptive support could not be computed for this event.');
+          setErrorMessage(polledEvent.blocked_by_event_id
+            ? 'An earlier event is blocking adaptive support for this session.'
+            : 'Adaptive support could not be computed for this event.');
           callbacksRef.current.onFailed?.(polledEvent);
           return;
         }
@@ -187,7 +188,7 @@ export function useEventPolling({
         setErrorMessage(message);
         callbacksRef.current.onFailed?.(err);
       } finally {
-        inFlightRef.current = false;
+        if (requestRef.current === controller) requestRef.current = null;
       }
     },
     [clearScheduledTimer]
@@ -196,10 +197,8 @@ export function useEventPolling({
   const startPolling = useCallback(
     (eventId: string) => {
       if (!eventId) return;
-      clearScheduledTimer();
-      activeRunIdRef.current += 1;
+      stopPolling();
       const runId = activeRunIdRef.current;
-      inFlightRef.current = false;
       startedAtRef.current = Date.now();
       pendingEventIdRef.current = eventId;
       setActiveEventId(eventId);
@@ -211,12 +210,12 @@ export function useEventPolling({
         void executePollStep(eventId, runId, false);
       }, POLL_INTERVAL_MS);
     },
-    [clearScheduledTimer, executePollStep]
+    [executePollStep, stopPolling]
   );
 
   const checkStatusNow = useCallback(() => {
     const eventId = pendingEventIdRef.current;
-    if (!eventId || inFlightRef.current) return;
+    if (!eventId || requestRef.current) return;
     clearScheduledTimer();
     activeRunIdRef.current += 1;
     const runId = activeRunIdRef.current;

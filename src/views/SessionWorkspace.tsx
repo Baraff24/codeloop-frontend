@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Code2, LogOut, TrendingDown, TrendingUp } from '../components/Icons.tsx';
 import AnswerForm from '../components/AnswerForm.tsx';
 import ExercisePanel from '../components/ExercisePanel.tsx';
 import FeedbackPanel from '../components/FeedbackPanel.tsx';
 import HintPanel from '../components/HintPanel.tsx';
 import { useEventPolling } from '../hooks/useEventPolling.ts';
-import { ApiError, createTelemetryEvent, submitAttempt } from '../services/api.ts';
+import { ApiError, USE_MOCK, createTelemetryEvent, getNextExercise, getSessionEvents, submitAttempt } from '../services/api.ts';
 import {
   AdaptationAction,
   AttemptOutcome,
   EventKind,
+  EventStatus,
   ExerciseKind,
   type AdaptationDecision,
   type AdaptationNotice,
@@ -20,7 +21,6 @@ import {
   type ReleasedHint,
   type Session,
   type SessionAttemptEntry,
-  type SessionDecisionEntry,
   type SubmitAttemptResponse,
 } from '../types/index.ts';
 import { generateUuid } from '../utils/codeFormat.tsx';
@@ -30,10 +30,10 @@ export interface SessionWorkspaceProps {
   exercises: Exercise[];
   initialExerciseId: string | null;
   progress: ProgressResponse;
-  onProgressUpdate: (newTotalXp: number, newlyCompletedExerciseId: string) => void;
-  onSessionUpdate: (session: Session) => void;
+  onExerciseChange: (exercise: Exercise) => void;
+  onProgressUpdate: (exerciseId: string, totalXp?: number) => Promise<void>;
+  onDifficultyUpdate: (sessionId: string, difficulty: number) => void;
   onRecordAttempt: (attemptEntry: SessionAttemptEntry) => void;
-  onRecordDecision: (decisionEntry: SessionDecisionEntry) => void;
   onEndSession: () => void;
   onBackToDashboard: () => void;
   onSimulationTick: () => void;
@@ -45,386 +45,256 @@ export default function SessionWorkspace({
   exercises,
   initialExerciseId,
   progress,
+  onExerciseChange,
   onProgressUpdate,
-  onSessionUpdate,
+  onDifficultyUpdate,
   onRecordAttempt,
-  onRecordDecision,
   onEndSession,
   onBackToDashboard,
   onSimulationTick,
   isClosingSession,
 }: SessionWorkspaceProps) {
-  const [currentExerciseId, setCurrentExerciseId] = useState<string | null>(
-    () => initialExerciseId || exercises[0]?.id || null
+  const { id: sessionId, topic, current_difficulty: targetDifficulty } = session;
+  const scopedExercises = useMemo(
+    () => topic ? exercises.filter((exercise) => exercise.topic === topic) : exercises,
+    [exercises, topic]
   );
+  const currentExercise = scopedExercises.find((exercise) => exercise.id === initialExerciseId) ?? null;
+  const exerciseId = currentExercise?.id;
 
-  // Draft answer state & idempotency key
   const [selectedOptionId, setSelectedOptionId] = useState('');
   const [slotValues, setSlotValues] = useState<Record<string, string>>({});
-  const [submissionKey, setSubmissionKey] = useState(() => generateUuid());
+  const [textAnswer, setTextAnswer] = useState('');
+  const [submissionKey, setSubmissionKey] = useState(generateUuid);
+  const [hintKey, setHintKey] = useState(generateUuid);
 
-  // Submission & feedback state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRequestingHint, setIsRequestingHint] = useState(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [hintError, setHintError] = useState('');
+  const [canRetrySubmission, setCanRetrySubmission] = useState(false);
   const [isConflictError, setIsConflictError] = useState(false);
   const [attemptResult, setAttemptResult] = useState<SubmitAttemptResponse | null>(null);
+  const [workspaceMessage, setWorkspaceMessage] = useState('');
 
-  // Per-exercise adaptive state (strictly scoped by exercise.id so hints NEVER leak across exercises)
-  const [releasedHintsByExercise, setReleasedHintsByExercise] = useState<
-    Record<string, ReleasedHint[]>
-  >({});
-  const [hintsExhaustedByExercise, setHintsExhaustedByExercise] = useState<
-    Record<string, boolean>
-  >({});
-  const [latestNoticeByExercise, setLatestNoticeByExercise] = useState<
-    Record<string, AdaptationNotice | null>
-  >({});
-
-  // Difficulty adaptation notice for NEXT exercise recommendation (current exercise stays untouched)
+  const [releasedHintsByExercise, setReleasedHintsByExercise] = useState<Record<string, ReleasedHint[]>>({});
+  const [hintsExhaustedByExercise, setHintsExhaustedByExercise] = useState<Record<string, boolean>>({});
+  const [noticesByExercise, setNoticesByExercise] = useState<Record<string, AdaptationNotice | null>>({});
   const [difficultyNotice, setDifficultyNotice] = useState<AdaptationDecision | null>(null);
   const [recommendedNextExerciseId, setRecommendedNextExerciseId] = useState<string | null>(null);
-
-  // Polite screen-reader live announcement
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
-  const currentExercise = useMemo(
-    () => exercises.find((ex) => ex.id === currentExerciseId) || exercises[0] || null,
-    [exercises, currentExerciseId]
-  );
+  const completedIds = useMemo(() => new Set(progress.completed_exercise_ids), [progress.completed_exercise_ids]);
+  const busy = isSubmitting || isRequestingHint || isClosingSession || isAdvancing;
 
-  // Sync if initialExerciseId changes externally (e.g., user picked an exercise from Dashboard)
-  useEffect(() => {
-    if (initialExerciseId && initialExerciseId !== currentExerciseId) {
-      setCurrentExerciseId(initialExerciseId);
+  const handleEventProcessed = useCallback((event: LearningEventDetail, fromHistory = false) => {
+    const { decision } = event;
+    if (!exerciseId || event.session_id !== sessionId || event.exercise_id !== exerciseId || !decision) return;
+    if (!fromHistory) onSimulationTick();
+
+    if (decision.action === AdaptationAction.SHOW_HINT && decision.hint) {
+      const hint = { ...decision.hint, rule_code: decision.rule_code, reason: decision.reason };
+      setReleasedHintsByExercise((previous) => {
+        const existing = previous[exerciseId] ?? [];
+        return existing.some(({ id }) => id === hint.id)
+          ? previous
+          : { ...previous, [exerciseId]: [...existing, hint].sort((a, b) => a.order - b.order) };
+      });
+      setNoticesByExercise((previous) => ({ ...previous, [exerciseId]: null }));
+      if (!fromHistory) setLiveAnnouncement(`Hint ${hint.order} unlocked. ${decision.reason}`);
+    } else if (decision.action === AdaptationAction.LOWER_DIFFICULTY || decision.action === AdaptationAction.RAISE_DIFFICULTY) {
+      if (!fromHistory) {
+        onDifficultyUpdate(sessionId, decision.new_difficulty);
+        setDifficultyNotice(decision);
+        setRecommendedNextExerciseId(decision.next_exercise_id);
+        setLiveAnnouncement(decision.reason);
+      }
+    } else if (decision.action === AdaptationAction.NO_CHANGE) {
+      setNoticesByExercise((previous) => ({
+        ...previous,
+        [exerciseId]: { rule_code: decision.rule_code, reason: decision.reason },
+      }));
+      const exhausted = USE_MOCK
+        ? /all prepared hints|no further prepared hints/i.test(decision.reason)
+        : event.kind === EventKind.HINT_REQUESTED;
+      if (exhausted) {
+        setHintsExhaustedByExercise((previous) => ({ ...previous, [exerciseId]: true }));
+      }
+      if (!fromHistory && event.kind === EventKind.HINT_REQUESTED) setLiveAnnouncement(decision.reason);
     }
-  }, [initialExerciseId]);
+  }, [exerciseId, onDifficultyUpdate, onSimulationTick, sessionId]);
 
-  // Reset draft & local feedback whenever switching to a different exercise
+  const { pollStatus, errorMessage: pollError, startPolling, checkStatusNow, resetPolling } =
+    useEventPolling({
+      activeSessionId: sessionId,
+      currentExerciseId: exerciseId,
+      onProcessed: handleEventProcessed,
+    });
+  const isPolling = pollStatus === 'answered_adaptation_pending';
+  const restoredExercise = useRef<string | null>(null);
+  const shouldReadHistory = pollStatus === 'idle' || pollStatus === 'supported';
+
   useEffect(() => {
+    if (USE_MOCK || !exerciseId || !shouldReadHistory) return;
+    const controller = new AbortController();
+    const isReopening = restoredExercise.current !== exerciseId;
+    void getSessionEvents(sessionId, exerciseId, controller.signal).then((events) => {
+      if (controller.signal.aborted) return;
+      restoredExercise.current = exerciseId;
+      for (const event of events) handleEventProcessed(event, true);
+      const pending = events.filter((event) => event.status === EventStatus.PENDING).at(-1);
+      if (isReopening && pending) startPolling(pending.id);
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setWorkspaceMessage('The hint history could not be loaded. Change exercise and return to try again.');
+      }
+    });
+    return () => controller.abort();
+  }, [exerciseId, handleEventProcessed, sessionId, shouldReadHistory, startPolling]);
+
+  const resetSubmission = () => {
+    setSubmissionKey(generateUuid());
+    setSubmitError('');
+    setCanRetrySubmission(false);
+    setIsConflictError(false);
+  };
+
+  const changeExercise = (exercise: Exercise) => {
+    if (exercise.id === exerciseId) return;
+    resetPolling();
+    resetSubmission();
     setSelectedOptionId('');
     setSlotValues({});
-    setSubmissionKey(generateUuid());
-    setSubmitError('');
-    setIsConflictError(false);
+    setTextAnswer('');
     setAttemptResult(null);
-    setIsSubmitting(false);
-    setIsRequestingHint(false);
-  }, [currentExercise?.id]);
-
-  const completedIds = useMemo(
-    () => new Set(progress?.completed_exercise_ids || []),
-    [progress?.completed_exercise_ids]
-  );
-
-  const isCurrentCompleted = currentExercise ? completedIds.has(currentExercise.id) : false;
-
-  // Handle terminal PROCESSED event returned by safe polling hook
-  const handleEventProcessed = useCallback(
-    (polledEvent: LearningEventDetail) => {
-      onSimulationTick?.();
-
-      // Double-check strict reconciliation guard (hook also enforces this)
-      if (
-        !session ||
-        !currentExercise ||
-        polledEvent.session_id !== session.id ||
-        polledEvent.exercise_id !== currentExercise.id
-      ) {
-        return;
-      }
-
-      const decision = polledEvent.decision;
-      if (!decision) return;
-
-      onRecordDecision?.({
-        event_id: polledEvent.id,
-        event_kind: polledEvent.kind,
-        exercise_id: currentExercise.id,
-        exercise_title: currentExercise.title,
-        ...decision,
-      });
-
-      if (decision.action === AdaptationAction.SHOW_HINT && decision.hint) {
-        const hintEntry: ReleasedHint = {
-          id: decision.hint.id,
-          order: decision.hint.order,
-          content: decision.hint.content,
-          rule_code: decision.rule_code,
-          reason: decision.reason,
-        };
-
-        setReleasedHintsByExercise((prev) => {
-          const existing = prev[currentExercise.id] || [];
-          if (existing.some((h) => h.id === hintEntry.id)) {
-            return prev;
-          }
-          return {
-            ...prev,
-            [currentExercise.id]: [...existing, hintEntry].sort((a, b) => a.order - b.order),
-          };
-        });
-
-        setLatestNoticeByExercise((prev) => ({
-          ...prev,
-          [currentExercise.id]: null,
-        }));
-
-        setLiveAnnouncement(`Hint ${hintEntry.order} unlocked. ${decision.reason}`);
-      } else if (
-        decision.action === AdaptationAction.LOWER_DIFFICULTY ||
-        decision.action === AdaptationAction.RAISE_DIFFICULTY
-      ) {
-        // Apply difficulty shift ONLY to session target for NEXT exercise recommendation; NEVER mutate currentExercise
-        onSessionUpdate?.({
-          ...session,
-          current_difficulty: decision.new_difficulty,
-        });
-        setDifficultyNotice(decision);
-        if (decision.next_exercise_id) {
-          setRecommendedNextExerciseId(decision.next_exercise_id);
-        }
-        setLiveAnnouncement(decision.reason);
-      } else if (decision.action === AdaptationAction.NO_CHANGE) {
-        setLatestNoticeByExercise((prev) => ({
-          ...prev,
-          [currentExercise.id]: {
-            rule_code: decision.rule_code,
-            reason: decision.reason,
-          },
-        }));
-
-        if (
-          decision.reason &&
-          /all prepared hints|no further prepared hints/i.test(decision.reason)
-        ) {
-          setHintsExhaustedByExercise((prev) => ({
-            ...prev,
-            [currentExercise.id]: true,
-          }));
-        }
-
-        if (polledEvent.kind === EventKind.HINT_REQUESTED) {
-          setLiveAnnouncement(decision.reason);
-        }
-      }
-    },
-    [session, currentExercise, onRecordDecision, onSessionUpdate, onSimulationTick]
-  );
-
-  const handleEventTimeout = useCallback(() => {
-    setLiveAnnouncement(
-      'Adaptive support is still pending on the server. Use Check status to refresh.'
-    );
-  }, []);
-
-  const handleEventFailed = useCallback(() => {
-    setLiveAnnouncement(
-      'Adaptive support could not be retrieved. Your submitted answer remains saved.'
-    );
-  }, []);
-
-  const { pollStatus, errorMessage: pollError, startPolling, checkStatusNow } =
-    useEventPolling({
-      activeSessionId: session?.id ?? null,
-      currentExerciseId: currentExercise?.id ?? null,
-      onProcessed: handleEventProcessed,
-      onTimeout: handleEventTimeout,
-      onFailed: handleEventFailed,
-    });
-
-  // Draft modification always rotates the idempotency submission_key
-  const handleSelectOption = (optionId: string) => {
-    setSelectedOptionId(optionId);
-    setSubmissionKey(generateUuid());
-    setSubmitError('');
-    setIsConflictError(false);
+    setHintError('');
+    setHintKey(generateUuid());
+    setDifficultyNotice(null);
+    setRecommendedNextExerciseId(null);
+    setWorkspaceMessage('');
+    setLiveAnnouncement('');
+    onExerciseChange(exercise);
   };
 
-  const handleChangeSlot = (slotId: string, value: string) => {
-    setSlotValues((prev) => ({ ...prev, [slotId]: value }));
-    setSubmissionKey(generateUuid());
-    setSubmitError('');
-    setIsConflictError(false);
-  };
-
-  const buildAnswerPayload = (): AttemptAnswer | null => {
-    if (!currentExercise) return null;
-    if (currentExercise.kind === ExerciseKind.CODE_QUIZ) {
-      return { selected_option_id: selectedOptionId };
-    }
-    const slotsPayload: Record<string, string> = {};
-    for (const slot of currentExercise.slots || []) {
-      slotsPayload[slot.id] = slotValues[slot.id] ?? '';
-    }
-    return { slots: slotsPayload };
-  };
-
-  const executeSubmission = async (keyToUse: string) => {
-    if (!session || !currentExercise || isSubmitting) return;
-    const answer = buildAnswerPayload();
-    if (!answer) return;
+  const executeSubmission = async (key: string) => {
+    if (!currentExercise || busy || isPolling) return;
+    const answer: AttemptAnswer | string = currentExercise.kind === ExerciseKind.CODE_QUIZ
+      ? { selected_option_id: selectedOptionId }
+      : currentExercise.slots?.length ? { slots: slotValues } : textAnswer;
 
     setIsSubmitting(true);
     setSubmitError('');
+    setCanRetrySubmission(false);
     setIsConflictError(false);
-
+    setWorkspaceMessage('');
     try {
       const response = await submitAttempt({
-        session_id: session.id,
+        session_id: sessionId,
         exercise_id: currentExercise.id,
-        submission_key: keyToUse,
+        submission_key: key,
         answer,
       });
-
       setAttemptResult(response);
-      onSimulationTick?.();
-
-      if (!response.idempotent_replay) {
-        onRecordAttempt?.({
-          attempt: response.attempt,
-          exercise_id: currentExercise.id,
-          exercise_title: currentExercise.title,
-          xp_awarded: response.xp_awarded,
-          first_completion: response.first_completion,
-        });
-      }
-
-      if (response.first_completion) {
-        onProgressUpdate?.(response.total_xp, currentExercise.id);
-      }
-
-      const outcomeText =
-        response.attempt.outcome === AttemptOutcome.CORRECT
-          ? response.first_completion
-            ? `Correct. Plus ${response.xp_awarded} XP confirmed.`
-            : 'Correct. Completed in practice mode.'
-          : 'Incorrect. Review the feedback and try again.';
-      setLiveAnnouncement(`${outcomeText} Checking adaptive support.`);
-
-      // Generate a fresh key for any subsequent submission after this one succeeded
+      onSimulationTick();
+      onRecordAttempt({
+        attempt: response.attempt,
+        event_id: response.event.id,
+        exercise_id: currentExercise.id,
+        exercise_title: currentExercise.title,
+        xp_awarded: response.xp_awarded,
+        first_completion: response.first_completion,
+      });
+      setLiveAnnouncement(response.attempt.feedback);
       setSubmissionKey(generateUuid());
-
-      if (response.event?.id) {
-        startPolling(response.event.id);
+      startPolling(response.event.id);
+      if (response.attempt.outcome === AttemptOutcome.CORRECT
+        && (response.first_completion || !completedIds.has(currentExercise.id))
+      ) {
+        await onProgressUpdate(currentExercise.id, response.total_xp);
       }
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 409) {
-        setIsConflictError(true);
-        setSubmitError(
-          'This submission key conflicted with an earlier attempt. Reset to submit your current answer as a new attempt.'
-        );
-      } else {
-        // Keep the EXACT same submissionKey so clicking Retry resends identically
-        setSubmitError(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Unable to submit your answer. Click Retry to resend safely.'
-        );
-      }
+    } catch (error) {
+      setIsConflictError(error instanceof ApiError && error.status === 409 && /submission key/i.test(error.message));
+      setCanRetrySubmission(error instanceof ApiError && (error.status === 0 || error.status >= 500));
+      setSubmitError(error instanceof Error ? error.message : 'Unable to submit your answer.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSubmit = () => {
-    void executeSubmission(submissionKey);
-  };
-
-  const handleRetrySubmit = () => {
-    // Reuses the exact same submissionKey for idempotent retry
-    void executeSubmission(submissionKey);
-  };
+  const handleSubmit = () => void executeSubmission(submissionKey);
 
   const handleResetConflict = () => {
-    const freshKey = generateUuid();
-    setSubmissionKey(freshKey);
-    setIsConflictError(false);
-    setSubmitError('');
-    void executeSubmission(freshKey);
+    const key = generateUuid();
+    setSubmissionKey(key);
+    void executeSubmission(key);
   };
 
   const handleRequestHint = async () => {
-    if (!session || !currentExercise || isRequestingHint || isSubmitting) return;
+    if (!exerciseId || busy || isPolling) return;
     setIsRequestingHint(true);
-    setSubmitError('');
-
+    setHintError('');
     try {
       const event = await createTelemetryEvent({
-        session_id: session.id,
-        exercise_id: currentExercise.id,
-        event_key: generateUuid(),
-        kind: EventKind.HINT_REQUESTED,
-        payload: {},
+        session_id: sessionId,
+        exercise_id: exerciseId,
+        event_key: hintKey,
       });
-      onSimulationTick?.();
+      onSimulationTick();
+      setHintKey(generateUuid());
       setLiveAnnouncement('Help request recorded. Checking adaptive support.');
-      if (event?.id) {
-        startPolling(event.id);
-      }
-    } catch (err: unknown) {
-      setSubmitError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Unable to request a hint right now.'
-      );
+      startPolling(event.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) setHintKey(generateUuid());
+      setHintError(error instanceof Error ? error.message : 'Unable to request a hint right now.');
     } finally {
       setIsRequestingHint(false);
     }
   };
 
-  // Pick next recommended exercise using session.current_difficulty (preferring uncompleted)
-  const nextRecommendedExercise = useMemo(() => {
-    if (!currentExercise || exercises.length <= 1) return null;
+  const mockNextExercise = useMemo(() => {
+    if (!USE_MOCK || !exerciseId) return null;
+    const others = scopedExercises.filter((exercise) => exercise.id !== exerciseId);
+    const sameLevel = others.filter((exercise) => exercise.difficulty === targetDifficulty);
+    return sameLevel.find(({ id }) => id === recommendedNextExerciseId)
+      ?? sameLevel.find(({ id }) => !completedIds.has(id))
+      ?? others.find(({ id }) => !completedIds.has(id))
+      ?? sameLevel[0]
+      ?? others[0]
+      ?? null;
+  }, [completedIds, exerciseId, recommendedNextExerciseId, scopedExercises, targetDifficulty]);
 
-    const targetDiff = session?.current_difficulty ?? 1;
-
-    if (recommendedNextExerciseId && recommendedNextExerciseId !== currentExercise.id) {
-      const explicit = exercises.find(
-        (ex) => ex.id === recommendedNextExerciseId && ex.difficulty === targetDiff
-      );
-      if (explicit) return explicit;
+  const handleAdvanceToNext = async () => {
+    if (busy || isPolling) return;
+    if (USE_MOCK) {
+      if (mockNextExercise) changeExercise(mockNextExercise);
+      return;
     }
 
-    const sameLevelOthers = exercises.filter(
-      (ex) => ex.difficulty === targetDiff && ex.id !== currentExercise.id
-    );
-    const sameLevelUncompleted = sameLevelOthers.find((ex) => !completedIds.has(ex.id));
-    if (sameLevelUncompleted) return sameLevelUncompleted;
-
-    const anyUncompleted = exercises.find(
-      (ex) => ex.id !== currentExercise.id && !completedIds.has(ex.id)
-    );
-    if (anyUncompleted) return anyUncompleted;
-
-    return sameLevelOthers[0] || exercises.find((ex) => ex.id !== currentExercise.id) || null;
-  }, [
-    exercises,
-    currentExercise,
-    session?.current_difficulty,
-    recommendedNextExerciseId,
-    completedIds,
-  ]);
-
-  const handleAdvanceToNext = () => {
-    if (!nextRecommendedExercise) return;
-    setCurrentExerciseId(nextRecommendedExercise.id);
-    setRecommendedNextExerciseId(null);
-    setDifficultyNotice(null);
+    setIsAdvancing(true);
+    setWorkspaceMessage('');
+    try {
+      const recommendation = await getNextExercise(sessionId);
+      onDifficultyUpdate(sessionId, recommendation.difficulty);
+      if (!recommendation.exercise) {
+        setWorkspaceMessage('There are no unfinished exercises at this level. You can switch exercises or end the session.');
+      } else if (recommendation.exercise.id === exerciseId) {
+        setWorkspaceMessage('This is still the recommended exercise. Finish it or switch exercises to continue.');
+      } else {
+        changeExercise(recommendation.exercise);
+      }
+    } catch (error) {
+      setWorkspaceMessage(error instanceof Error ? error.message : 'Unable to load the next exercise.');
+    } finally {
+      setIsAdvancing(false);
+    }
   };
 
-  const currentHints = currentExercise
-    ? releasedHintsByExercise[currentExercise.id] || []
-    : [];
-  const currentNotice = currentExercise
-    ? latestNoticeByExercise[currentExercise.id] || null
-    : null;
-  const currentHintsExhausted = currentExercise
-    ? Boolean(hintsExhaustedByExercise[currentExercise.id])
-    : false;
-
-  const targetDiffChanged =
-    Boolean(session && currentExercise && session.current_difficulty !== currentExercise.difficulty);
+  const isCurrentCompleted = exerciseId ? completedIds.has(exerciseId) : false;
+  const currentHints = exerciseId ? releasedHintsByExercise[exerciseId] ?? [] : [];
+  const currentNotice = exerciseId ? noticesByExercise[exerciseId] ?? null : null;
+  const currentHintsExhausted = Boolean(exerciseId && hintsExhaustedByExercise[exerciseId]);
+  const targetDiffChanged = currentExercise && targetDifficulty !== currentExercise.difficulty;
 
   return (
     <div className="min-h-screen bg-app-canvas flex flex-col">
@@ -440,6 +310,7 @@ export default function SessionWorkspace({
             <button
               type="button"
               onClick={onBackToDashboard}
+              disabled={busy}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -495,7 +366,7 @@ export default function SessionWorkspace({
             <button
               type="button"
               onClick={onEndSession}
-              disabled={isClosingSession}
+              disabled={busy}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               <LogOut className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
@@ -510,7 +381,17 @@ export default function SessionWorkspace({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Left Column (8 cols ~ 67%) */}
           <div className="lg:col-span-8 space-y-4">
+            {workspaceMessage && (
+              <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+                {workspaceMessage}
+              </p>
+            )}
             <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs p-4 sm:p-5 space-y-4">
+              {!currentExercise && (
+                <p className="text-sm text-slate-700">
+                  There are no unfinished exercises at this level. Use the selector to practise another exercise.
+                </p>
+              )}
               <ExercisePanel
                 exercise={currentExercise}
                 isCompleted={isCurrentCompleted}
@@ -521,26 +402,32 @@ export default function SessionWorkspace({
                   exercise={currentExercise}
                   selectedOptionId={selectedOptionId}
                   slotValues={slotValues}
-                  onSelectOption={handleSelectOption}
-                  onChangeSlot={handleChangeSlot}
+                  textAnswer={textAnswer}
+                  onSelectOption={(option) => { setSelectedOptionId(option); resetSubmission(); }}
+                  onChangeSlot={(slot, value) => {
+                    setSlotValues((previous) => ({ ...previous, [slot]: value }));
+                    resetSubmission();
+                  }}
+                  onChangeText={(text) => { setTextAnswer(text); resetSubmission(); }}
                   onSubmit={handleSubmit}
-                  onRetrySubmit={handleRetrySubmit}
+                  onRetrySubmit={handleSubmit}
                   onRequestHint={handleRequestHint}
                   isSubmitting={isSubmitting}
                   isRequestingHint={isRequestingHint}
+                  disabled={busy}
+                  isPolling={isPolling}
                   hintsExhausted={currentHintsExhausted}
                   submitError={submitError}
+                  canRetrySubmission={canRetrySubmission}
+                  hintError={hintError}
                   isConflictError={isConflictError}
                   onResetConflict={handleResetConflict}
                   feedbackSlot={
                     <FeedbackPanel
                       attemptResult={attemptResult}
-                      hasNextExercise={Boolean(nextRecommendedExercise)}
-                      nextExerciseLabel={
-                        nextRecommendedExercise
-                          ? `Next: ${nextRecommendedExercise.title} (Level ${nextRecommendedExercise.difficulty})`
-                          : 'Next Recommended Exercise'
-                      }
+                      hasNextExercise={!USE_MOCK || Boolean(mockNextExercise)}
+                      nextDisabled={busy || isPolling}
+                      nextExerciseLabel={mockNextExercise ? `Next: ${mockNextExercise.title}` : undefined}
                       onNextExercise={handleAdvanceToNext}
                     />
                   }
@@ -560,12 +447,17 @@ export default function SessionWorkspace({
                 <select
                   id="workspace-exercise-select"
                   value={currentExercise?.id || ''}
-                  onChange={(e) => setCurrentExerciseId(e.target.value)}
+                  disabled={busy || !scopedExercises.length}
+                  onChange={(event) => {
+                    const exercise = scopedExercises.find(({ id }) => id === event.target.value);
+                    if (exercise) changeExercise(exercise);
+                  }}
                   className="rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 shadow-xs hover:border-slate-300 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 >
+                  {!currentExercise && <option value="" disabled>Choose an exercise</option>}
                   {[1, 2, 3].map((lvl) => (
                     <optgroup key={lvl} label={`Level ${lvl}`}>
-                      {exercises
+                      {scopedExercises
                         .filter((ex) => ex.difficulty === lvl)
                         .map((ex) => (
                           <option key={ex.id} value={ex.id}>
@@ -577,13 +469,14 @@ export default function SessionWorkspace({
                 </select>
               </div>
 
-              {nextRecommendedExercise && !attemptResult && (
+              {mockNextExercise && !attemptResult && (
                 <button
                   type="button"
                   onClick={handleAdvanceToNext}
+                  disabled={busy || isPolling}
                   className="text-xs font-medium text-indigo-600 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
                 >
-                  Skip to recommended Level {nextRecommendedExercise.difficulty} exercise →
+                  Skip to recommended Level {mockNextExercise.difficulty} exercise →
                 </button>
               )}
             </section>

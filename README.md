@@ -2,17 +2,30 @@
 
 Adaptive Python tutoring frontend built with React, Vite, and Tailwind CSS.
 
-## Setup
+## Run locally with Django
 
-1. Install dependencies:
+1. Start the Django, PostgreSQL, Redis, and Celery services using the backend README. Seed the exercise catalog and create a verified student account. The backend's `seed_codeloop --demo-user` command creates the `codeloop-demo` account with the password you supply.
+2. In the frontend project, install dependencies and start Vite.
+
    ```bash
    npm install
-   ```
-2. Start the development server:
-   ```bash
    npm run dev
    ```
 
-## Backend / Mock Mode
+3. Open [http://localhost:3000](http://localhost:3000) and sign in with the verified account.
 
-`USE_MOCK` in `src/services/api.ts` toggles between the local mock engine and the Django backend (`VITE_API_BASE_URL` in `.env`, defaulting to `http://localhost:8000`).
+Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API_TARGET` in `.env.local` if Django listens on another address. The browser uses its own origin for Django's session cookie and CSRF requests.
+
+## Build and preview
+
+```bash
+npm run lint
+npm run build
+npm run preview
+```
+
+Vite preview uses the same API proxy as the development server. To deploy the build, serve `dist/` and forward `/api/v1/` to Django on the same public origin. Allow the public hostname in Django and use HTTPS in production.
+
+## Offline demo
+
+Set `VITE_USE_MOCK=true` in `.env.local` and restart Vite to enable the in-memory simulation and its demo sign-in button.

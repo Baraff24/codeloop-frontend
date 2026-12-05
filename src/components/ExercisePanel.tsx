@@ -60,13 +60,13 @@ export default function ExercisePanel({ exercise, isCompleted }: ExercisePanelPr
           {exercise.title}
         </h1>
 
-        <p className="text-sm sm:text-[15px] leading-relaxed text-slate-700 max-w-2xl">
+        <p className="text-sm sm:text-[15px] leading-relaxed text-slate-700 max-w-2xl whitespace-pre-wrap">
           {renderInlineCode(exercise.prompt)}
         </p>
       </div>
 
       {/* Sleek Developer IDE Frame for CODE_QUIZ (GUIDED_COMPLETION renders inline inside AnswerForm) */}
-      {exercise.kind === ExerciseKind.CODE_QUIZ && (
+      {exercise.kind === ExerciseKind.CODE_QUIZ && exercise.code_snippet && (
         <div className="rounded-xl bg-zinc-950 ring-1 ring-zinc-800 shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-3.5 py-2 bg-zinc-900/70 border-b border-zinc-800/90">
             <div className="flex items-center gap-3 min-w-0">

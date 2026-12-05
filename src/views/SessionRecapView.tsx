@@ -72,6 +72,8 @@ export interface SessionRecapViewProps {
   cumulativeXp: number;
   onReturnToDashboard: () => void;
   onStartNewSession: () => void;
+  onRefreshHistory: () => void;
+  isStartingSession: boolean;
 }
 
 export default function SessionRecapView({
@@ -79,6 +81,8 @@ export default function SessionRecapView({
   cumulativeXp,
   onReturnToDashboard,
   onStartNewSession,
+  onRefreshHistory,
+  isStartingSession,
 }: SessionRecapViewProps) {
   if (!recap) return null;
 
@@ -89,6 +93,7 @@ export default function SessionRecapView({
     attemptsCount,
     completedInSessionCount,
     sessionXpEarned,
+    historyStatus,
     decisions,
   } = recap;
 
@@ -144,6 +149,7 @@ export default function SessionRecapView({
             <button
               type="button"
               onClick={onStartNewSession}
+              disabled={isStartingSession}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
             >
               <Play className="w-4 h-4" aria-hidden="true" />
@@ -194,7 +200,7 @@ export default function SessionRecapView({
             </div>
             <div>
               <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-                +{sessionXpEarned}
+                {sessionXpEarned === null ? '—' : `+${sessionXpEarned}`}
               </p>
               <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
                 Total: {cumulativeXp} XP
@@ -241,11 +247,22 @@ export default function SessionRecapView({
             </span>
           </div>
 
-          {decisions.length === 0 ? (
+          {historyStatus && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+              <p role="status">{historyStatus}</p>
+              <button type="button" className="font-medium text-indigo-700" onClick={onRefreshHistory}>
+                Refresh history
+              </button>
+            </div>
+          )}
+
+          {decisions.length === 0 && !historyStatus && (
             <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs p-8 text-center text-sm text-slate-500">
               No asynchronous adaptation decisions were processed during this session.
             </div>
-          ) : (
+          )}
+
+          {decisions.length > 0 && (
             <ol className="relative ml-3 border-l-2 border-slate-200 space-y-4 pl-6 sm:pl-7">
               {decisions.map((item, idx) => {
                 const decision: SessionDecisionEntry =

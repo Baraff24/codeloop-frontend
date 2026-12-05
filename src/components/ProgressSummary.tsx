@@ -14,8 +14,8 @@ export interface ProgressSummaryProps {
 export default function ProgressSummary({
   totalXp = 0,
   completedCount = 0,
-  totalExercises = 9,
-  targetDifficulty = 1,
+  totalExercises = 0,
+  targetDifficulty,
 }: ProgressSummaryProps) {
   const completionPercent =
     totalExercises > 0 ? Math.round((completedCount / totalExercises) * 100) : 0;
@@ -92,18 +92,22 @@ export default function ProgressSummary({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-slate-500">Target Difficulty</p>
-            <div className="mt-2 flex items-center gap-2.5">
-              <span className="text-3xl font-semibold tracking-tight text-slate-900 font-mono tabular-nums">
-                L{targetDifficulty}
-              </span>
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${getDifficultyBadgeClasses(
-                  targetDifficulty
-                )}`}
-              >
-                Level {targetDifficulty} · {getDifficultyDescriptor(targetDifficulty)}
-              </span>
-            </div>
+            {targetDifficulty ? (
+              <div className="mt-2 flex items-center gap-2.5">
+                <span className="text-3xl font-semibold tracking-tight text-slate-900 font-mono tabular-nums">
+                  L{targetDifficulty}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${getDifficultyBadgeClasses(
+                    targetDifficulty
+                  )}`}
+                >
+                  Level {targetDifficulty} · {getDifficultyDescriptor(targetDifficulty)}
+                </span>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-slate-600">Available in a practice session</p>
+            )}
           </div>
           <div className="rounded-xl bg-slate-100 border border-slate-200/70 p-2.5 text-indigo-600 shrink-0">
             <Layers className="w-5 h-5" aria-hidden="true" />

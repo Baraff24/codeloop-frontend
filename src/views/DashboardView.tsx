@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -9,7 +9,6 @@ import {
   Play,
 } from '../components/Icons.tsx';
 import ProgressSummary from '../components/ProgressSummary.tsx';
-import { getExercises } from '../services/api.ts';
 import type {
   Exercise,
   ProgressResponse,
@@ -22,12 +21,6 @@ import {
   getExerciseKindMeta,
 } from '../utils/badgeStyles.ts';
 
-const TOPICS = [
-  'Loops & Ranges',
-  'List Slicing & Mutability',
-  'Functions & Recursion',
-];
-
 const DIFFICULTIES = [
   { value: '', label: 'All Levels' },
   { value: '1', label: 'Level 1' },
@@ -39,63 +32,36 @@ export interface DashboardViewProps {
   user: User | null;
   profile: StudentProfile | null;
   progress: ProgressResponse;
-  allExercisesCount: number;
+  catalog: Exercise[];
   activeSession: Session | null;
   onStartSession: () => void;
   onOpenExercise: (exercise: Exercise) => void;
   onLogout: () => void;
   isStartingSession: boolean;
+  isSigningOut: boolean;
 }
 
 export default function DashboardView({
   user,
   profile,
   progress,
-  allExercisesCount,
+  catalog,
   activeSession,
   onStartSession,
   onOpenExercise,
   onLogout,
   isStartingSession,
+  isSigningOut,
 }: DashboardViewProps) {
   const [selectedTopic, setSelectedTopic] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState('');
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [isLoadingExercises, setIsLoadingExercises] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoadingExercises(true);
-    setLoadError('');
-
-    getExercises({
-      topic: selectedTopic,
-      difficulty: selectedDifficulty,
-    })
-      .then((list) => {
-        if (!cancelled) {
-          setExercises(list);
-          setIsLoadingExercises(false);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setLoadError(
-            err instanceof Error && err.message ? err.message : 'Unable to load exercises.'
-          );
-          setIsLoadingExercises(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTopic, selectedDifficulty]);
-
-  const completedSet = new Set(progress?.completed_exercise_ids || []);
-  const targetDifficulty =
-    activeSession?.current_difficulty ?? profile?.initial_difficulty ?? 1;
+  const topics = [...new Set(catalog.map((exercise) => exercise.topic))].sort();
+  const exercises = catalog.filter((exercise) =>
+    (!selectedTopic || exercise.topic === selectedTopic)
+    && (!selectedDifficulty || exercise.difficulty === Number(selectedDifficulty))
+  );
+  const completedSet = new Set(progress.completed_exercise_ids);
+  const targetDifficulty = activeSession?.current_difficulty ?? profile?.initial_difficulty;
 
   return (
     <div className="min-h-screen bg-app-canvas flex flex-col">
@@ -118,7 +84,8 @@ export default function DashboardView({
             {activeSession && (
               <button
                 type="button"
-                onClick={() => onStartSession()}
+                onClick={onStartSession}
+                disabled={isStartingSession || isSigningOut}
                 className="text-indigo-600 hover:text-indigo-700 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
               >
                 Resume Active Session
@@ -133,10 +100,11 @@ export default function DashboardView({
             <button
               type="button"
               onClick={onLogout}
+              disabled={isSigningOut || isStartingSession}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               <LogOut className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>Sign out</span>
+              <span>{isSigningOut ? 'Signing out…' : 'Sign out'}</span>
             </button>
           </div>
         </div>
@@ -158,7 +126,7 @@ export default function DashboardView({
             <button
               type="button"
               onClick={() => onStartSession()}
-              disabled={isStartingSession}
+              disabled={isStartingSession || isSigningOut || (!catalog.length && !activeSession)}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
             >
               {isStartingSession ? (
@@ -175,8 +143,8 @@ export default function DashboardView({
           {/* 3 Elevated Progress Summary Stat Cards */}
           <ProgressSummary
             totalXp={progress?.total_xp ?? 0}
-            completedCount={progress?.completed_exercise_ids?.length ?? 0}
-            totalExercises={allExercisesCount || exercises.length || 9}
+            completedCount={catalog.filter(({ id }) => completedSet.has(id)).length}
+            totalExercises={catalog.length}
             targetDifficulty={targetDifficulty}
           />
         </div>
@@ -212,7 +180,7 @@ export default function DashboardView({
                   className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-xs hover:border-slate-300 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 >
                   <option value="">All Topics</option>
-                  {TOPICS.map((topic) => (
+                  {topics.map((topic) => (
                     <option key={topic} value={topic}>
                       {topic}
                     </option>
@@ -247,46 +215,28 @@ export default function DashboardView({
             </div>
           </div>
 
-          {loadError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 border-l-4 border-l-rose-500 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-            >
-              {loadError}
-            </div>
-          )}
-
-          {isLoadingExercises ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[1, 2, 3].map((n) => (
-                <div
-                  key={n}
-                  className="h-44 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs animate-pulse space-y-3"
-                >
-                  <div className="h-4 w-2/3 bg-slate-100 rounded" />
-                  <div className="h-5 w-1/2 bg-slate-100 rounded-full" />
-                  <div className="h-3 w-full bg-slate-100 rounded" />
-                </div>
-              ))}
-            </div>
-          ) : exercises.length === 0 ? (
+          {exercises.length === 0 ? (
             <div className="rounded-xl border border-slate-200/80 bg-white p-10 shadow-xs text-center space-y-3">
               <p className="text-sm font-medium text-slate-900">
-                No exercises match the selected filters
+                {catalog.length ? 'No exercises match the selected filters' : 'No exercises are available yet'}
               </p>
-              <p className="text-xs text-slate-500">
-                Reset the topic or difficulty filter to browse all available practice exercises.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedTopic('');
-                  setSelectedDifficulty('');
-                }}
-                className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-              >
-                Clear filters
-              </button>
+              {catalog.length > 0 && (
+                <>
+                  <p className="text-xs text-slate-500">
+                    Reset the topic or difficulty filter to browse all available practice exercises.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTopic('');
+                      setSelectedDifficulty('');
+                    }}
+                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                  >
+                    Clear filters
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -300,7 +250,7 @@ export default function DashboardView({
                     key={exercise.id}
                     type="button"
                     onClick={() => onOpenExercise(exercise)}
-                    disabled={isStartingSession}
+                    disabled={isStartingSession || isSigningOut}
                     className="group text-left bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden flex flex-col justify-between hover:border-indigo-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-60"
                   >
                     <div className="p-5 space-y-3 w-full">

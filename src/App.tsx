@@ -1,26 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from './components/Icons.tsx';
 import DevSimulationBar from './components/DevSimulationBar.tsx';
 import {
+  ApiError,
   USE_MOCK,
   closeSession,
   createSession,
+  getActiveSession,
   getExercises,
   getMe,
+  getNextExercise,
   getProgress,
+  getSessionEvents,
   login,
   logout,
 } from './services/api.ts';
-import type {
-  AuthResponse,
-  Exercise,
-  ProgressResponse,
-  Session,
-  SessionAttemptEntry,
-  SessionDecisionEntry,
-  SessionRecapData,
-  StudentProfile,
-  User,
+import {
+  AttemptOutcome,
+  EventKind,
+  EventStatus,
+  type AuthResponse,
+  type Exercise,
+  type LearningEventDetail,
+  type ProgressResponse,
+  type Session,
+  type SessionAttemptEntry,
+  type SessionRecapData,
 } from './types/index.ts';
 import DashboardView from './views/DashboardView.tsx';
 import LoginView from './views/LoginView.tsx';
@@ -29,312 +34,340 @@ import SessionWorkspace from './views/SessionWorkspace.tsx';
 
 type AppView = 'loading' | 'login' | 'dashboard' | 'workspace' | 'recap';
 
+const EMPTY_PROGRESS: ProgressResponse = {
+  total_xp: 0,
+  completed_exercise_ids: [],
+  progress: [],
+};
+
+function pickMockStartingExercise(session: Session, exercises: Exercise[], progress: ProgressResponse) {
+  const preferred = exercises.filter((exercise) => exercise.difficulty === session.current_difficulty);
+  const completed = new Set(progress.completed_exercise_ids);
+  return preferred.find((exercise) => !completed.has(exercise.id))
+    ?? exercises.find((exercise) => !completed.has(exercise.id))
+    ?? preferred[0]
+    ?? exercises[0];
+}
+
+function withEventHistory(
+  recap: SessionRecapData,
+  events: LearningEventDetail[],
+  attempts: SessionAttemptEntry[],
+  exercises: Exercise[]
+): SessionRecapData {
+  const titles = new Map(exercises.map((exercise) => [exercise.id, exercise.title]));
+  const awards = new Map(attempts.map((entry) => [entry.event_id, entry.xp_awarded]));
+  const correct = events.filter((event) => event.kind === EventKind.ATTEMPT_CORRECT);
+  const decisions = events.flatMap((event) => event.decision ? [{
+    event_id: event.id,
+    sequence_number: event.sequence_number,
+    exercise_id: event.exercise_id,
+    exercise_title: titles.get(event.exercise_id) ?? event.exercise_id,
+    decision: event.decision,
+  }] : []);
+  const hasFailed = events.some((event) => event.status === EventStatus.FAILED || event.blocked_by_event_id);
+  const hasPending = events.some((event) => event.status === EventStatus.PENDING);
+  return {
+    ...recap,
+    initialDifficulty: decisions[0]?.decision.previous_difficulty ?? recap.initialDifficulty,
+    finalDifficulty: decisions.at(-1)?.decision.new_difficulty ?? recap.finalDifficulty,
+    attemptsCount: events.filter((event) => event.kind !== EventKind.HINT_REQUESTED).length,
+    completedInSessionCount: new Set(correct.map((event) => event.exercise_id)).size,
+    sessionXpEarned: correct.every((event) => awards.has(event.id))
+      ? correct.reduce((total, event) => total + (awards.get(event.id) ?? 0), 0)
+      : null,
+    decisions,
+    historyStatus: hasFailed
+      ? 'Some adaptive events need attention on the server.'
+      : hasPending ? 'The server is still processing adaptive events.' : undefined,
+  };
+}
+
 export default function App() {
   const [view, setView] = useState<AppView>('loading');
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<StudentProfile | null>(null);
-  const [progress, setProgress] = useState<ProgressResponse>({
-    total_xp: 0,
-    completed_exercise_ids: [],
-    progress: [],
-  });
-  const [allExercises, setAllExercises] = useState<Exercise[]>([]);
-
-  // Active session & audit metrics
+  const [auth, setAuth] = useState<AuthResponse | null>(null);
+  const [progress, setProgress] = useState(EMPTY_PROGRESS);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
-  const [sessionInitialDifficulty, setSessionInitialDifficulty] = useState<number>(1);
   const [sessionAttempts, setSessionAttempts] = useState<SessionAttemptEntry[]>([]);
-  const [sessionDecisions, setSessionDecisions] = useState<SessionDecisionEntry[]>([]);
   const [sessionRecap, setSessionRecap] = useState<SessionRecapData | null>(null);
+  const [recapRefresh, setRecapRefresh] = useState(0);
 
   const [isStartingSession, setIsStartingSession] = useState(false);
   const [isClosingSession, setIsClosingSession] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [simulationTick, setSimulationTick] = useState(0);
+  const authLoad = useRef(0);
 
-  const loadAuthenticatedData = useCallback(async (authPayload: AuthResponse) => {
-    setUser(authPayload.user);
-    setProfile(authPayload.profile);
-
-    const [progressData, exercisesData] = await Promise.all([
+  const loadAuthenticatedData = useCallback(async (payload: AuthResponse) => {
+    const run = ++authLoad.current;
+    const [progressData, catalog, session] = await Promise.all([
       getProgress(),
       getExercises(),
+      getActiveSession(),
     ]);
-
+    if (run !== authLoad.current) return;
+    setAuth(payload);
     setProgress(progressData);
-    setAllExercises(exercisesData);
+    setExercises(catalog);
+    setActiveSession(session);
     setView('dashboard');
   }, []);
 
-  // Bootstrap existing Django session (or optional ?autostart=1 in mock mode)
-  useEffect(() => {
-    let cancelled = false;
+  const bootstrap = useCallback(async () => {
+    setBootstrapError('');
+    try {
+      let me = await getMe();
+      if (!me && USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1') {
+        me = await login({ username: 'student_demo', password: 'demo_password' });
+      }
+      if (me) await loadAuthenticatedData(me);
+      else setView('login');
+    } catch (error) {
+      setBootstrapError(error instanceof Error ? error.message : 'Unable to load CodeLoop.');
+    }
+  }, [loadAuthenticatedData]);
 
-    async function init() {
-      try {
-        const me = await getMe();
-        if (!cancelled) {
-          await loadAuthenticatedData(me);
-        }
+  useEffect(() => { void bootstrap(); }, [bootstrap]);
+
+  const bumpSimulation = useCallback(() => setSimulationTick((tick) => tick + 1), []);
+
+  const handleLogout = async () => {
+    setIsSigningOut(true);
+    setActionError('');
+    try {
+      await logout();
+      setAuth(null);
+      setProgress(EMPTY_PROGRESS);
+      setExercises([]);
+      setActiveSession(null);
+      setSelectedExerciseId(null);
+      setSessionAttempts([]);
+      setSessionRecap(null);
+      setView('login');
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to sign out. Please retry.');
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
+
+  const selectExercise = (exercise: Exercise) => {
+    setExercises((catalog) => catalog.some(({ id }) => id === exercise.id)
+      ? catalog
+      : [...catalog, exercise]
+    );
+    setSelectedExerciseId(exercise.id);
+  };
+
+  const handleStartOrResumeSession = async (explicitExercise?: Exercise) => {
+    if (isStartingSession || isSigningOut) return;
+    setIsStartingSession(true);
+    setActionError('');
+    try {
+      let session = activeSession;
+      if (!session) {
+        session = await createSession();
+        setActiveSession(session);
+        setSessionAttempts([]);
+      }
+      if (explicitExercise && session.topic && explicitExercise.topic !== session.topic) {
+        setActionError('End the active session before opening an exercise from another topic.');
         return;
-      } catch {
-        // Not signed in yet
       }
 
-      if (USE_MOCK && typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('autostart') === '1') {
-          try {
-            const demoAuth = await login({
-              username: 'student_demo',
-              password: 'demo_password',
-            });
-            if (!cancelled) {
-              await loadAuthenticatedData(demoAuth);
-            }
-            return;
-          } catch {
-            // Fall back to login screen
+      let exerciseId = explicitExercise?.id ?? selectedExerciseId;
+      if (!exerciseId) {
+        if (USE_MOCK) {
+          exerciseId = pickMockStartingExercise(session, exercises, progress)?.id ?? null;
+        } else {
+          const recommendation = await getNextExercise(session.id);
+          setActiveSession({ ...session, current_difficulty: recommendation.difficulty });
+          if (recommendation.exercise) {
+            selectExercise(recommendation.exercise);
+            exerciseId = recommendation.exercise.id;
           }
         }
       }
 
-      if (!cancelled) {
-        setView('login');
-      }
-    }
-
-    void init();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadAuthenticatedData]);
-
-  const handleAuthenticated = async (authPayload: AuthResponse) => {
-    await loadAuthenticatedData(authPayload);
-  };
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-    } catch {
-      // Clear local client state regardless
-    }
-    setUser(null);
-    setProfile(null);
-    setActiveSession(null);
-    setSelectedExerciseId(null);
-    setSessionAttempts([]);
-    setSessionDecisions([]);
-    setSessionRecap(null);
-    setView('login');
-  };
-
-  const pickStartingExerciseId = useCallback(
-    (targetDifficulty: number, exerciseList: Exercise[], completedIds: string[]) => {
-      const completedSet = new Set(completedIds || []);
-      const atTarget = exerciseList.filter((ex) => ex.difficulty === targetDifficulty);
-      const firstUncompletedAtTarget = atTarget.find((ex) => !completedSet.has(ex.id));
-      if (firstUncompletedAtTarget) return firstUncompletedAtTarget.id;
-      const anyUncompleted = exerciseList.find((ex) => !completedSet.has(ex.id));
-      if (anyUncompleted) return anyUncompleted.id;
-      return atTarget[0]?.id || exerciseList[0]?.id || null;
-    },
-    []
-  );
-
-  const handleStartOrResumeSession = async (explicitExercise: Exercise | null = null) => {
-    if (isStartingSession) return;
-
-    if (activeSession) {
-      if (explicitExercise) {
-        setSelectedExerciseId(explicitExercise.id);
-      }
-      setView('workspace');
-      return;
-    }
-
-    setIsStartingSession(true);
-    try {
-      const newSession = await createSession();
-      const exercisesList =
-        allExercises.length > 0 ? allExercises : await getExercises();
-      if (allExercises.length === 0) {
-        setAllExercises(exercisesList);
-      }
-
-      const startId = explicitExercise
-        ? explicitExercise.id
-        : pickStartingExerciseId(
-            newSession.current_difficulty,
-            exercisesList,
-            progress.completed_exercise_ids
-          );
-
-      setActiveSession(newSession);
-      setSessionInitialDifficulty(newSession.current_difficulty);
-      setSelectedExerciseId(startId);
-      setSessionAttempts([]);
-      setSessionDecisions([]);
+      setSelectedExerciseId(exerciseId);
       setSessionRecap(null);
       setView('workspace');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setActiveSession(null);
+        setSelectedExerciseId(null);
+      }
+      setActionError(error instanceof Error ? error.message : 'Unable to open the practice session.');
     } finally {
       setIsStartingSession(false);
     }
   };
 
-  const handleProgressUpdate = useCallback(
-    (newTotalXp: number, newlyCompletedExerciseId: string) => {
-      setProgress((prev) => {
-        const existingIds = prev.completed_exercise_ids || [];
-        const updatedIds = existingIds.includes(newlyCompletedExerciseId)
-          ? existingIds
-          : [...existingIds, newlyCompletedExerciseId];
-        return {
-          ...prev,
-          total_xp: newTotalXp,
-          completed_exercise_ids: updatedIds,
-        };
-      });
-    },
-    []
-  );
-
-  const handleRecordAttempt = useCallback((attemptEntry: SessionAttemptEntry) => {
-    setSessionAttempts((prev) => [...prev, attemptEntry]);
+  const handleProgressUpdate = useCallback(async (exerciseId: string, totalXp?: number) => {
+    setProgress((previous) => ({
+      ...previous,
+      total_xp: totalXp ?? previous.total_xp,
+      completed_exercise_ids: previous.completed_exercise_ids.includes(exerciseId)
+        ? previous.completed_exercise_ids
+        : [...previous.completed_exercise_ids, exerciseId],
+    }));
+    if (!USE_MOCK) {
+      try {
+        setProgress(await getProgress());
+      } catch {
+        setActionError('Your completion was saved. The XP total could not be refreshed yet.');
+      }
+    }
   }, []);
 
-  const handleRecordDecision = useCallback((decisionEntry: SessionDecisionEntry) => {
-    setSessionDecisions((prev) => {
-      if (prev.some((d) => d.id === decisionEntry.id)) return prev;
-      return [...prev, decisionEntry];
-    });
+  const handleRecordAttempt = useCallback((entry: SessionAttemptEntry) => {
+    setSessionAttempts((previous) =>
+      previous.some(({ event_id }) => event_id === entry.event_id) ? previous : [...previous, entry]
+    );
+  }, []);
+
+  const handleDifficultyUpdate = useCallback((sessionId: string, difficulty: number) => {
+    setActiveSession((session) => session?.id === sessionId
+      ? { ...session, current_difficulty: difficulty }
+      : session);
   }, []);
 
   const handleEndSession = async () => {
     if (!activeSession || isClosingSession) return;
     setIsClosingSession(true);
-
+    setActionError('');
     try {
-      const closedSession = await closeSession(activeSession.id);
-      try {
-        const latestProgress = await getProgress();
-        setProgress(latestProgress);
-      } catch {
-        // Retain current confirmed progress state
-      }
-
-      const completedExerciseIdsInSession = new Set(
-        sessionAttempts
-          .filter((a) => a.attempt?.outcome === 'CORRECT')
-          .map((a) => a.exercise_id)
-      );
-      const sessionXpEarned = sessionAttempts.reduce(
-        (sum, a) => sum + (a.xp_awarded || 0),
-        0
-      );
-
-      const exerciseTitleById = new Map(allExercises.map((ex) => [ex.id, ex.title]));
-      const authoritativeDecisions: SessionDecisionEntry[] = Array.isArray(
-        closedSession.decisions
-      )
-        ? closedSession.decisions
-            .slice()
-            .sort((a, b) => (a.sequence_number ?? 0) - (b.sequence_number ?? 0))
-            .filter((entry) => Boolean(entry && entry.decision))
-            .map((entry) => ({
-              ...entry.decision,
-              event_id: entry.event_id,
-              sequence_number: entry.sequence_number,
-              exercise_id: entry.exercise_id,
-              exercise_title:
-                entry.exercise_title ||
-                exerciseTitleById.get(entry.exercise_id) ||
-                entry.exercise_id,
-            }))
-        : [...sessionDecisions];
-
+      const session = await closeSession(activeSession.id);
       setSessionRecap({
-        session: closedSession,
-        initialDifficulty: sessionInitialDifficulty,
-        finalDifficulty: closedSession.current_difficulty,
+        session,
+        initialDifficulty: activeSession.initial_difficulty ?? session.current_difficulty,
+        finalDifficulty: session.current_difficulty,
         attemptsCount: sessionAttempts.length,
-        completedInSessionCount: completedExerciseIdsInSession.size,
-        sessionXpEarned,
-        decisions: authoritativeDecisions,
+        completedInSessionCount: new Set(
+          sessionAttempts.filter((entry) => entry.attempt.outcome === AttemptOutcome.CORRECT)
+            .map((entry) => entry.exercise_id)
+        ).size,
+        sessionXpEarned: USE_MOCK ? sessionAttempts.reduce((xp, entry) => xp + entry.xp_awarded, 0) : null,
+        decisions: 'decisions' in session ? session.decisions : [],
+        historyStatus: USE_MOCK ? undefined : 'Loading the session history…',
       });
-
       setActiveSession(null);
       setSelectedExerciseId(null);
-      setSimulationTick((t) => t + 1);
+      bumpSimulation();
       setView('recap');
+      try {
+        setProgress(await getProgress());
+      } catch {
+        setActionError('The session was closed. The XP total could not be refreshed yet.');
+      }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to close the practice session.');
     } finally {
       setIsClosingSession(false);
     }
   };
 
-  const handleReturnToDashboard = async () => {
-    try {
-      const latestProgress = await getProgress();
-      setProgress(latestProgress);
-    } catch {
-      // Keep cached progress
-    }
+  const closedSessionId = sessionRecap?.session.id;
+  useEffect(() => {
+    if (USE_MOCK || view !== 'recap' || !closedSessionId) return;
+
+    const controller = new AbortController();
+    const deadline = Date.now() + 15_000;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const events = await getSessionEvents(closedSessionId, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setSessionRecap((recap) => recap && withEventHistory(recap, events, sessionAttempts, exercises));
+        if (Date.now() < deadline && events.some((event) =>
+          event.status === EventStatus.PENDING && !event.blocked_by_event_id
+        )) {
+          timer = setTimeout(() => { void refresh(); }, 1_000);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setSessionRecap((recap) => recap && {
+          ...recap,
+          historyStatus: error instanceof Error ? error.message : 'Unable to load the session history.',
+        });
+      }
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [closedSessionId, exercises, recapRefresh, sessionAttempts, view]);
+
+  const handleReturnToDashboard = () => {
+    setActionError('');
     setView('dashboard');
   };
 
   if (view === 'loading') {
     return (
-      <div className="min-h-screen bg-app-canvas flex items-center justify-center">
-        <div className="inline-flex items-center gap-2.5 text-sm text-slate-600">
-          <Loader2 className="w-4 h-4 animate-spin text-indigo-600" aria-hidden="true" />
-          <span>Loading CodeLoop...</span>
-        </div>
-      </div>
+      <main className="min-h-screen bg-app-canvas flex items-center justify-center p-4">
+        {bootstrapError ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
+            <p role="alert">{bootstrapError}</p>
+            <button type="button" className="mt-3 font-medium text-indigo-700" onClick={() => void bootstrap()}>
+              Retry connection
+            </button>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-2.5 text-sm text-slate-600">
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" aria-hidden="true" />
+            <span>Loading CodeLoop...</span>
+          </div>
+        )}
+      </main>
     );
   }
 
   return (
     <>
-      {view === 'login' && <LoginView onAuthenticated={handleAuthenticated} />}
+      {actionError && (
+        <div role="alert" className="fixed bottom-14 left-4 right-4 z-40 mx-auto flex max-w-lg items-center gap-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm">
+          <span className="flex-1">{actionError}</span>
+          <button type="button" className="font-medium" onClick={() => setActionError('')}>Dismiss</button>
+        </div>
+      )}
+
+      {view === 'login' && <LoginView onAuthenticated={loadAuthenticatedData} />}
 
       {view === 'dashboard' && (
         <DashboardView
-          user={user}
-          profile={profile}
+          user={auth?.user ?? null}
+          profile={auth?.profile ?? null}
           progress={progress}
-          allExercisesCount={allExercises.length}
+          catalog={exercises}
           activeSession={activeSession}
-          onStartSession={() => {
-            void handleStartOrResumeSession(null);
-          }}
-          onOpenExercise={(ex) => {
-            void handleStartOrResumeSession(ex);
-          }}
-          onLogout={() => {
-            void handleLogout();
-          }}
+          onStartSession={() => void handleStartOrResumeSession()}
+          onOpenExercise={(exercise) => void handleStartOrResumeSession(exercise)}
+          onLogout={() => void handleLogout()}
           isStartingSession={isStartingSession}
+          isSigningOut={isSigningOut}
         />
       )}
 
       {view === 'workspace' && activeSession && (
         <SessionWorkspace
+          key={activeSession.id}
           session={activeSession}
-          exercises={allExercises}
+          exercises={exercises}
           initialExerciseId={selectedExerciseId}
           progress={progress}
+          onExerciseChange={selectExercise}
           onProgressUpdate={handleProgressUpdate}
-          onSessionUpdate={setActiveSession}
+          onDifficultyUpdate={handleDifficultyUpdate}
           onRecordAttempt={handleRecordAttempt}
-          onRecordDecision={handleRecordDecision}
-          onEndSession={() => {
-            void handleEndSession();
-          }}
-          onBackToDashboard={() => {
-            void handleReturnToDashboard();
-          }}
-          onSimulationTick={() => setSimulationTick((t) => t + 1)}
+          onEndSession={() => void handleEndSession()}
+          onBackToDashboard={handleReturnToDashboard}
+          onSimulationTick={bumpSimulation}
           isClosingSession={isClosingSession}
         />
       )}
@@ -343,20 +376,15 @@ export default function App() {
         <SessionRecapView
           recap={sessionRecap}
           cumulativeXp={progress.total_xp}
-          onReturnToDashboard={() => {
-            void handleReturnToDashboard();
-          }}
-          onStartNewSession={() => {
-            void handleStartOrResumeSession(null);
-          }}
+          onReturnToDashboard={handleReturnToDashboard}
+          onStartNewSession={() => void handleStartOrResumeSession()}
+          onRefreshHistory={() => setRecapRefresh((refresh) => refresh + 1)}
+          isStartingSession={isStartingSession || isClosingSession}
         />
       )}
 
       {USE_MOCK && view !== 'login' && (
-        <DevSimulationBar
-          activeSessionId={activeSession?.id || null}
-          refreshTrigger={simulationTick}
-        />
+        <DevSimulationBar activeSessionId={activeSession?.id ?? null} refreshTrigger={simulationTick} />
       )}
     </>
   );

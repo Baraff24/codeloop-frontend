@@ -150,7 +150,7 @@ export default function HintPanel({
       {pollStatus === 'timeout' && (
         <div className="rounded-xl border border-amber-200/90 border-l-4 border-l-amber-400 bg-amber-50/70 p-3.5 space-y-2.5">
           <p className="text-xs leading-relaxed text-amber-950">
-            Adaptive support is still pending on the server. Your submitted answer has already been saved.
+            Adaptive support is still pending on the server.
           </p>
           <button
             type="button"
@@ -167,7 +167,7 @@ export default function HintPanel({
       {pollStatus === 'failed' && (
         <div className="rounded-xl border border-rose-200/90 border-l-4 border-l-rose-400 bg-rose-50/60 p-3.5 space-y-2.5">
           <p className="text-xs leading-relaxed text-rose-900">
-            {pollError || 'Adaptive support status could not be retrieved.'} Your graded answer remains saved.
+            {pollError || 'Adaptive support status could not be retrieved.'}
           </p>
           <button
             type="button"
