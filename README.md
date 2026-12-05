@@ -24,7 +24,7 @@ npm run build
 npm run preview
 ```
 
-Vite preview uses the same API proxy as the development server. To deploy the build, serve `dist/` and forward `/api/v1/` to Django on the same public origin. Allow the public hostname in Django and use HTTPS in production.
+Vite preview uses the same API proxy as the development server. For production, the backend's Caddy service serves this `dist/` directory and forwards `/api/v1/` to Django on the same HTTPS origin. In the backend's `.env`, set `CODELOOP_FRONTEND_DIST` to the absolute path of `dist/` if the repositories have different parent directories. Add the public hostname to Django's allowed hosts.
 
 ## Offline demo
 

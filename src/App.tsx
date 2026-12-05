@@ -53,11 +53,9 @@ function pickMockStartingExercise(session: Session, exercises: Exercise[], progr
 function withEventHistory(
   recap: SessionRecapData,
   events: LearningEventDetail[],
-  attempts: SessionAttemptEntry[],
   exercises: Exercise[]
 ): SessionRecapData {
   const titles = new Map(exercises.map((exercise) => [exercise.id, exercise.title]));
-  const awards = new Map(attempts.map((entry) => [entry.event_id, entry.xp_awarded]));
   const correct = events.filter((event) => event.kind === EventKind.ATTEMPT_CORRECT);
   const decisions = events.flatMap((event) => event.decision ? [{
     event_id: event.id,
@@ -74,9 +72,6 @@ function withEventHistory(
     finalDifficulty: decisions.at(-1)?.decision.new_difficulty ?? recap.finalDifficulty,
     attemptsCount: events.filter((event) => event.kind !== EventKind.HINT_REQUESTED).length,
     completedInSessionCount: new Set(correct.map((event) => event.exercise_id)).size,
-    sessionXpEarned: correct.every((event) => awards.has(event.id))
-      ? correct.reduce((total, event) => total + (awards.get(event.id) ?? 0), 0)
-      : null,
     decisions,
     historyStatus: hasFailed
       ? 'Some adaptive events need attention on the server.'
@@ -267,7 +262,9 @@ export default function App() {
           sessionAttempts.filter((entry) => entry.attempt.outcome === AttemptOutcome.CORRECT)
             .map((entry) => entry.exercise_id)
         ).size,
-        sessionXpEarned: USE_MOCK ? sessionAttempts.reduce((xp, entry) => xp + entry.xp_awarded, 0) : null,
+        sessionXpEarned: USE_MOCK
+          ? sessionAttempts.reduce((xp, entry) => xp + entry.xp_awarded, 0)
+          : 'session_xp_earned' in session ? session.session_xp_earned : null,
         decisions: 'decisions' in session ? session.decisions : [],
         historyStatus: USE_MOCK ? undefined : 'Loading the session history…',
       });
@@ -298,7 +295,7 @@ export default function App() {
       try {
         const events = await getSessionEvents(closedSessionId, undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setSessionRecap((recap) => recap && withEventHistory(recap, events, sessionAttempts, exercises));
+        setSessionRecap((recap) => recap && withEventHistory(recap, events, exercises));
         if (Date.now() < deadline && events.some((event) =>
           event.status === EventStatus.PENDING && !event.blocked_by_event_id
         )) {
@@ -317,7 +314,7 @@ export default function App() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [closedSessionId, exercises, recapRefresh, sessionAttempts, view]);
+  }, [closedSessionId, exercises, recapRefresh, view]);
 
   const handleReturnToDashboard = () => {
     setActionError('');

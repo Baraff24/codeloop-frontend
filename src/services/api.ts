@@ -29,8 +29,7 @@ export const AUTH_EXPIRED_EVENT = 'codeloop:auth-expired';
 interface BrowserTokens {
   access: string;
   session_id: string;
-  csrf_token: string;
-  user: User;
+  user: Omit<User, 'id'> & { pk: number };
 }
 
 let browserTokens: BrowserTokens | null = null;
@@ -51,6 +50,10 @@ interface DjangoAttempt extends Attempt {
   first_completion: boolean;
   xp_awarded: number;
   event_id: string;
+}
+
+interface ClosedDjangoSession extends Session {
+  session_xp_earned: number;
 }
 
 export class ApiError extends Error {
@@ -182,11 +185,11 @@ function refreshTokens(): Promise<BrowserTokens | null> {
 
   const expectedSession = browserTokens?.session_id;
   refreshInFlight = withCookieLock(async () => {
+    if (browserTokens?.session_id !== expectedSession) return null;
     try {
       const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/refresh/');
-      csrfToken = data.csrf_token;
       // A stale tab must never retry its requests against a different browser login.
-      if (expectedSession && expectedSession !== data.session_id) {
+      if (!data.session_id || (expectedSession && expectedSession !== data.session_id)) {
         expireSignIn();
         return null;
       }
@@ -211,9 +214,9 @@ async function authorizedRequest<T>(path: string, options: RequestOptions = {}) 
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401 || options.signal?.aborted) throw error;
     const current = browserTokens;
-    if (current?.session_id !== original.session_id) throw error;
+    if (!current || current.session_id !== original.session_id) throw error;
     const refreshed = original.access === current.access ? await refreshTokens() : current;
-    if (refreshed?.session_id !== original.session_id) throw error;
+    if (!refreshed || refreshed.session_id !== original.session_id) throw error;
     result = await request<T>(path, { ...options, token: refreshed.access });
   }
 
@@ -268,6 +271,11 @@ function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
   });
 }
 
+function toAuthResponse({ user }: BrowserTokens): AuthResponse {
+  const { pk, ...details } = user;
+  return { user: { ...details, id: String(pk) }, profile: null };
+}
+
 export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);
@@ -277,9 +285,11 @@ export async function login(identifier: string, password: string): Promise<AuthR
       email: identifier,
       password,
     });
+    if (!data.session_id) {
+      throw new ApiError(502, 'The API did not return a sign-in session.');
+    }
     browserTokens = data;
-    csrfToken = data.csrf_token;
-    return { user: data.user, profile: null };
+    return toAuthResponse(data);
   });
 }
 
@@ -305,7 +315,7 @@ export async function getMe(): Promise<AuthResponse | null> {
     }
   }
   const tokens = browserTokens ?? await refreshTokens();
-  return tokens ? { user: tokens.user, profile: null } : null;
+  return tokens ? toAuthResponse(tokens) : null;
 }
 
 export async function getProgress(): Promise<ProgressResponse> {
@@ -359,9 +369,9 @@ export async function getNextExercise(sessionId: string): Promise<{ difficulty: 
   return { difficulty: result.difficulty, exercise: result.exercise ? toExercise(result.exercise) : null };
 }
 
-export async function closeSession(sessionId: string): Promise<Session | ClosedSessionResponse> {
+export async function closeSession(sessionId: string): Promise<ClosedDjangoSession | ClosedSessionResponse> {
   if (USE_MOCK) return runMock(() => defaultMockBackend.closeSession(sessionId), 100);
-  return (await post<Session>(`/learning/sessions/${encodeURIComponent(sessionId)}/close/`)).data;
+  return (await post<ClosedDjangoSession>(`/learning/sessions/${encodeURIComponent(sessionId)}/close/`)).data;
 }
 
 export async function submitAttempt({
