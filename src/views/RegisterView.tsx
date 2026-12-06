@@ -54,7 +54,7 @@ export default function RegisterView() {
               <CheckCircle2 className="mb-4 size-8 text-emerald-600" aria-hidden="true" />
               <h1 id="verify-email-heading" className="text-2xl font-semibold tracking-tight text-slate-900">Check your email</h1>
               <p className="mt-3 break-words text-sm leading-relaxed text-slate-600">
-                Verify <strong className="font-semibold text-slate-800">{submittedEmail}</strong> using the link in your inbox. Then return to CodeLoop to sign in.
+                Follow the link sent to <strong className="font-semibold text-slate-800">{submittedEmail}</strong> to confirm your email and continue to sign in.
               </p>
             </div>
             <a href="/login" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">

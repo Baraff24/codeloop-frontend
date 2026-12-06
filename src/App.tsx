@@ -29,6 +29,7 @@ import {
   type SessionRecapData,
 } from './types/index.ts';
 import DashboardView from './views/DashboardView.tsx';
+import EmailConfirmationView from './views/EmailConfirmationView.tsx';
 import HomeView from './views/HomeView.tsx';
 import LoginView from './views/LoginView.tsx';
 import RegisterView from './views/RegisterView.tsx';
@@ -85,6 +86,8 @@ export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const startDemo = USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1';
 
+  if (path === '/email-confirmation/confirmed') return <EmailConfirmationView confirmed />;
+  if (path === '/email-confirmation/invalid') return <EmailConfirmationView confirmed={false} />;
   if (path === '/register' && !USE_MOCK) return <RegisterView />;
   if (path === '/login' || path === '/app' || startDemo) return <PracticeApp startDemo={startDemo} />;
   return <HomeView demo={USE_MOCK} />;
