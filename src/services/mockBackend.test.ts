@@ -401,3 +401,18 @@ test('closeSession finalizes all remaining pending events and returns complete a
     assert.equal(backend.getTelemetryEvent(id).status, EventStatus.PROCESSED);
   }
 });
+
+test('the explanation comes only with a correct answer', () => {
+  const { backend } = setupAuthenticatedBackend();
+  const session = backend.createSession();
+  const submit = (exercise_id: string, answer: string) => backend.submitAttempt(
+    { session_id: session.id, exercise_id, submission_key: `${exercise_id}-${answer}`, answer },
+  ).attempt;
+
+  for (const [id, wrong, right] of [['ex-l1-loops-boundary', 'b', 'a'], ['ex-l1-lists-middle-slice', '3', '4']]) {
+    assert.equal(submit(id, wrong).explanation, '');
+    const attempt = submit(id, right);
+    assert.ok(attempt.explanation);
+    assert.notEqual(attempt.explanation, attempt.feedback);
+  }
+});

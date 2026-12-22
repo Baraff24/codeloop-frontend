@@ -61,13 +61,13 @@ export class MockApiError extends Error {
 
 interface CodeQuizAnswerSpec {
   correct_option_id: string;
-  correct_feedback: string;
+  explanation: string;
   incorrect_feedback: Record<string, string>;
 }
 
 interface GuidedCompletionAnswerSpec {
   accepted_answers: string[];
-  correct_feedback: string;
+  explanation: string;
   incorrect_feedback: string;
 }
 
@@ -225,8 +225,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       correct_option_id: 'a',
-      correct_feedback:
-        'Correct. `range(1, 4)` starts at `1` and stops before `4`, yielding `1`, `2`, and `3`.',
+      explanation:
+        '`range(1, 4)` starts at `1` and stops before `4`, yielding `1`, `2`, and `3`.',
       incorrect_feedback: {
         b: 'Check the upper bound of `range(1, 4)`: the stop value `4` is exclusive in Python.',
         c: 'When two arguments are passed to `range(start, stop)`, iteration begins at `start` (`1`), not `0`.',
@@ -269,8 +269,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       accepted_answers: ['4', '-1'],
-      correct_feedback:
-        'Correct. The slice starts at index `1` (`20`), and stop index `4` (or `-1`) stops right before `50`, returning `[20, 30, 40]`.',
+      explanation:
+        'The slice starts at index `1` (`20`), and stop index `4` (or `-1`) stops right before `50`, returning `[20, 30, 40]`.',
       incorrect_feedback:
         'Verify your stop index: the slice already starts at `scores[1]` (`20`), and the stop index in `scores[start:stop]` is exclusive.',
     },
@@ -314,8 +314,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       correct_option_id: 'b',
-      correct_feedback:
-        'Correct. Because `greet` does not execute a `return` statement, Python implicitly returns `None`.',
+      explanation:
+        'Because `greet` does not execute a `return` statement, Python implicitly returns `None`.',
       incorrect_feedback: {
         a: 'Notice that `message` is only assigned to a local variable and is never returned with `return`.',
         c: 'Functions without an explicit `return` do not return an empty string; Python uses a dedicated sentinel object.',
@@ -354,8 +354,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       accepted_answers: ['n % 2 == 0', '0 == n % 2', 'n % 2 != 1', 'not n % 2', 'not(n % 2)'],
-      correct_feedback:
-        'Correct. Filtering with `n % 2 == 0` accumulates every even integer cleanly.',
+      explanation:
+        '`n % 2` is `0` only for even numbers, so testing `n % 2 == 0` adds just those.',
       incorrect_feedback:
         'Check the condition: test whether `n` is divisible by `2` using the modulo operator `%`.',
     },
@@ -399,8 +399,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       correct_option_id: 'b',
-      correct_feedback:
-        'Correct. `b = a` binds both names to the exact same mutable list object, so `b.append(4)` mutates the list referenced by `a` too.',
+      explanation:
+        '`b = a` binds both names to the exact same mutable list object, so `b.append(4)` mutates the list referenced by `a` too.',
       incorrect_feedback: {
         a: '`b = a` does not create a copy of the list; both variables reference the same underlying object in memory.',
         c: '`append(4)` mutates the list in place, increasing its length from `3` to `4`.',
@@ -443,8 +443,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       accepted_answers: ['lst[1:]', 'lst[:-1]'],
-      correct_feedback:
-        'Correct. Returning `0` on an empty list stops the recursion, and passing `lst[1:]` reduces the list size by 1 on every call.',
+      explanation:
+        'Returning `0` on an empty list stops the recursion, and passing a slice such as `lst[1:]` shortens the list by one on every call.',
       incorrect_feedback:
         'Check that the recursive call passes a slice with exactly one fewer element than `lst`.',
     },
@@ -489,8 +489,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       correct_option_id: 'a',
-      correct_feedback:
-        'Correct. Starting at `10` and stepping by `-3` yields `10`, `7`, `4`; the next value `1` is not strictly greater than stop `2`.',
+      explanation:
+        'Starting at `10` and stepping by `-3` yields `10`, `7`, `4`; the next value `1` is not strictly greater than stop `2`.',
       incorrect_feedback: {
         b: 'With a negative step, `range(start, stop, step)` continues only while the value is strictly greater than `stop` (`2`). `1` crosses past `2`.',
         c: 'Check the step size: the third argument is `-3`, not `-2`.',
@@ -533,8 +533,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       accepted_answers: ['None'],
-      correct_feedback:
-        'Correct. Using `None` as the sentinel default lets the function body create a fresh `[]` on each call.',
+      explanation:
+        'Using `None` as the sentinel default lets the function body create a fresh `[]` on each call.',
       incorrect_feedback:
         'The default must be a value that makes the `if bucket is None:` branch run when no `bucket` is passed.',
     },
@@ -578,8 +578,8 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     is_active: true,
     answer_spec: {
       correct_option_id: 'b',
-      correct_feedback:
-        'Correct. Unwinding the call stack gives `("c" + "b") + "a"`, which reverses `"abc"` into `"cba"`.',
+      explanation:
+        'Unwinding the call stack gives `("c" + "b") + "a"`, which reverses `"abc"` into `"cba"`.',
       incorrect_feedback: {
         a: 'Notice `s[0]` is concatenated on the right of `transform(s[1:])`, moving the first character to the end.',
         c: 'Trace the inner call `transform("bc")` carefully: it also moves `"b"` after `"c"`.',
@@ -624,10 +624,13 @@ function toPublicExercise(ex: SeededExercise): Exercise {
   };
 }
 
+// The reason is in the explanation, so the feedback does not repeat it.
+const CORRECT_FEEDBACK = 'That is the right answer.';
+
 function evaluateAnswer(
   exercise: SeededExercise,
   answer: string
-): { outcome: AttemptOutcome; feedback: string } {
+): { outcome: AttemptOutcome; feedback: string; explanation: string } {
   if (!answer.trim()) {
     throw new MockApiError(400, exercise.kind === ExerciseKind.CODE_QUIZ
       ? 'Please select an option before submitting.'
@@ -637,12 +640,13 @@ function evaluateAnswer(
   if (exercise.kind === ExerciseKind.CODE_QUIZ) {
     const isCorrect = answer === exercise.answer_spec.correct_option_id;
     const feedback = isCorrect
-      ? exercise.answer_spec.correct_feedback
+      ? CORRECT_FEEDBACK
       : exercise.answer_spec.incorrect_feedback[answer] ||
         'Not quite. Re-read the code snippet line by line and try again.';
     return {
       outcome: isCorrect ? AttemptOutcome.CORRECT : AttemptOutcome.INCORRECT,
       feedback,
+      explanation: isCorrect ? exercise.answer_spec.explanation : '',
     };
   }
 
@@ -652,8 +656,9 @@ function evaluateAnswer(
     return {
       outcome: isCorrect ? AttemptOutcome.CORRECT : AttemptOutcome.INCORRECT,
       feedback: isCorrect
-        ? exercise.answer_spec.correct_feedback
+        ? CORRECT_FEEDBACK
         : exercise.answer_spec.incorrect_feedback,
+      explanation: isCorrect ? exercise.answer_spec.explanation : '',
     };
   }
 
@@ -1228,7 +1233,7 @@ export function createMockBackend(options: CreateMockBackendOptions = {}): MockB
       }
 
       // Deterministic synchronous grading
-      const { outcome, feedback } = evaluateAnswer(exercise, answer);
+      const { outcome, feedback, explanation } = evaluateAnswer(exercise, answer);
       const nowMs = getNow();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -1278,6 +1283,7 @@ export function createMockBackend(options: CreateMockBackendOptions = {}): MockB
           submission_key,
           outcome,
           feedback,
+          explanation,
           received_at: nowIso,
         },
         xp_awarded: xpAwarded,

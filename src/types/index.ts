@@ -197,6 +197,8 @@ export interface Attempt {
   submission_key: string;
   outcome: AttemptOutcome;
   feedback: string;
+  /** Why the solution works; "" unless correct, absent from an older backend. */
+  explanation?: string;
   received_at: string;
 }
 

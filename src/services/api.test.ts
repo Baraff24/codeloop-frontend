@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getExercises, getMe, login, logout, submitAttempt } from './api.ts';
+import {
+  ApiError, confirmPasswordReset, getExercises, getMe, login, logout, passwordResetProblem,
+  requestPasswordReset, submitAttempt,
+} from './api.ts';
 
 const user = { id: '1', username: 'student', email: 'student@example.test' };
 const { id, ...userDetails } = user;
@@ -119,4 +122,42 @@ test('returns the original 401 if the refresh cookie was cleared in another tab'
   assert.deepEqual((await getMe())?.user, user);
   await assert.rejects(getExercises(), { name: 'ApiError', status: 401, message: 'Expired' });
   assert.equal(await getMe(), null);
+});
+
+test('password reset calls send no token and never refresh, even while signed in', async (t) => {
+  const calls: string[] = [];
+  let status = 200;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const headers = new Headers(options.headers);
+    if (url === '/api/v1/auth/jwt/csrf/') return json({ csrf_token: 'csrf' });
+    if (url === '/api/v1/auth/jwt/refresh/' && !calls.length) return json(jwt('sign-in', 'old-access'));
+    assert.equal(headers.get('Authorization'), null);
+    calls.push(`${url} ${String(options.body)}`);
+    return json({ detail: 'ok' }, status);
+  });
+
+  // Leaves an access token in memory.
+  await getMe();
+  await requestPasswordReset(user.email);
+  await confirmPasswordReset({ uid: 'u/1', token: 't?2', password1: 'one', password2: 'two' });
+  assert.deepEqual(calls, [
+    `/api/v1/auth/password-reset/ {"email":"${user.email}"}`,
+    '/api/v1/auth/password-reset-confirm/u%2F1/t%3F2/ {"uid":"u/1","token":"t?2","new_password1":"one","new_password2":"two"}',
+  ]);
+  status = 401;
+  await assert.rejects(requestPasswordReset(user.email), { status: 401 });
+  assert.equal(calls.length, 3);
+});
+
+test('a failed password reset is sorted into link, field and form problems', () => {
+  const bad = (data: Record<string, unknown>) => passwordResetProblem(new ApiError(400, 'Bad request', data));
+  const none = { invalidLink: false, email: '', password1: '', password2: '', form: '' };
+
+  assert.deepEqual(bad({ token: ['Invalid value'] }), { ...none, invalidLink: true });
+  assert.deepEqual(bad({ uid: ['Invalid value'] }), { ...none, invalidLink: true });
+  assert.deepEqual(bad({ email: ['Enter a valid email address.'] }), { ...none, email: 'Enter a valid email address.' });
+  assert.deepEqual(bad({ new_password1: ['Too long.'], new_password2: ['Too short.', 'Too common.'] }),
+    { ...none, password1: 'Too long.', password2: 'Too short. Too common.' });
+  assert.deepEqual(bad({ detail: 'Nope.' }), { ...none, form: 'Bad request' });
+  assert.deepEqual(passwordResetProblem(new ApiError(0, 'Offline.')), { ...none, form: 'Offline.' });
 });

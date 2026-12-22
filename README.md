@@ -18,7 +18,7 @@ Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API
 
 ## Addresses
 
-`/app` is the dashboard, `/app/exercise/<id>` an exercise in the open session, and `/app/recap/<id>` the recap of a closed one. Back, Forward and refresh work, and signing in returns to the address you asked for. The offline demo keeps its state in memory, so a refresh signs it out. A production server must serve `index.html` for these paths.
+`/app` is the dashboard, `/app/exercise/<id>` an exercise in the open session, and `/app/recap/<id>` the recap of a closed one. Back, Forward and refresh work, and signing in returns to the address you asked for. The offline demo keeps its state in memory, so a refresh signs it out. `/forgot-password` asks for a reset link and `/reset-password/<uid>/<token>`, the address in the mail, sets the new password; both need the real API. A production server must serve `index.html` for all these paths.
 
 ## Test
 

@@ -33,9 +33,11 @@ import {
 import { DASHBOARD, appPath, parseAppPath, type AppRoute } from './utils/appPath.ts';
 import DashboardView from './views/DashboardView.tsx';
 import EmailConfirmationView from './views/EmailConfirmationView.tsx';
+import ForgotPasswordView from './views/ForgotPasswordView.tsx';
 import HomeView from './views/HomeView.tsx';
 import LoginView from './views/LoginView.tsx';
 import RegisterView from './views/RegisterView.tsx';
+import ResetPasswordView from './views/ResetPasswordView.tsx';
 import SessionRecapView from './views/SessionRecapView.tsx';
 import SessionWorkspace from './views/SessionWorkspace.tsx';
 
@@ -112,6 +114,8 @@ export default function App() {
   if (path === '/email-confirmation/confirmed') return <EmailConfirmationView confirmed />;
   if (path === '/email-confirmation/invalid') return <EmailConfirmationView confirmed={false} />;
   if (path === '/register' && !USE_MOCK) return <RegisterView />;
+  if (path === '/forgot-password' && !USE_MOCK) return <ForgotPasswordView />;
+  if (/^\/reset-password(\/|$)/.test(path) && !USE_MOCK) return <ResetPasswordView />;
   if (path === '/login' || parseAppPath(path) || startDemo) return <PracticeApp startDemo={startDemo} />;
   return <HomeView demo={USE_MOCK} />;
 }

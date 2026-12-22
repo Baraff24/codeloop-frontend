@@ -24,6 +24,12 @@ export default function FeedbackPanel({ attemptResult }: { attemptResult: Submit
           {isCorrect && !first_completion && <span className="ml-2 font-normal">Already solved, no new XP</span>}
         </h2>
         <p>{renderInlineCode(attempt.feedback, isCorrect ? 'emerald' : 'rose')}</p>
+        {isCorrect && attempt.explanation ? (
+          <>
+            <h3 className="mt-3 font-semibold">Why it works</h3>
+            <p>{renderInlineCode(attempt.explanation, 'emerald')}</p>
+          </>
+        ) : null}
       </div>
     </section>
   );

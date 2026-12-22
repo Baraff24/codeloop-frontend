@@ -216,7 +216,7 @@ export default function SessionWorkspace({
         first_completion: response.first_completion,
       });
       setLiveAnnouncement(
-        `${response.attempt.outcome === AttemptOutcome.CORRECT ? 'Correct' : 'Not quite'}. ${response.attempt.feedback.replace(/`/g, '')}`
+        `${response.attempt.outcome === AttemptOutcome.CORRECT ? 'Correct' : 'Not quite'}. ${`${response.attempt.feedback} ${response.attempt.explanation ?? ''}`.replace(/`/g, '').trim()}`
       );
       setSubmissionKey(generateUuid());
       waitForDecision(response.event.id);

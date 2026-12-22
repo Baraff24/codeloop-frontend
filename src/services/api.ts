@@ -293,6 +293,40 @@ export async function register({ username, email, password, confirmPassword }: {
   });
 }
 
+// Public endpoints: no token and no refresh, since an expired token in the header is refused.
+export async function requestPasswordReset(email: string): Promise<void> {
+  await request('/auth/password-reset/', { method: 'POST', body: { email } });
+}
+
+export async function confirmPasswordReset({ uid, token, password1, password2 }: {
+  uid: string;
+  token: string;
+  password1: string;
+  password2: string;
+}): Promise<void> {
+  await request(`/auth/password-reset-confirm/${encodeURIComponent(uid)}/${encodeURIComponent(token)}/`, {
+    method: 'POST',
+    body: { uid, token, new_password1: password1, new_password2: password2 },
+  });
+}
+
+/** Sorts a failed reset request into the places the pages show it. */
+export function passwordResetProblem(error: unknown) {
+  const data = error instanceof ApiError && error.status === 400 ? error.data : null;
+  const text = (value: unknown) => Array.isArray(value) ? value.join(' ') : '';
+  const problem = {
+    invalidLink: Boolean(data?.token || data?.uid),
+    email: text(data?.email),
+    password1: text(data?.new_password1),
+    password2: text(data?.new_password2),
+    form: '',
+  };
+  if (!problem.invalidLink && !problem.email && !problem.password1 && !problem.password2) {
+    problem.form = error instanceof Error ? error.message : 'Something went wrong. Please retry.';
+  }
+  return problem;
+}
+
 export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);
