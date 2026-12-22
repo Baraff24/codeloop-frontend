@@ -102,7 +102,7 @@ export default function SessionRecapView({
   const known = !historyStatus || results.length > 0;
   const headline = known
     ? `You solved ${solved.length} ${solved.length === 1 ? 'exercise' : 'exercises'}${sessionXpEarned === null ? '' : ` and earned ${sessionXpEarned} XP`}`
-    : 'Your session is finished';
+    : sessionXpEarned === null ? 'Your session is finished' : `You earned ${sessionXpEarned} XP this session`;
 
   const list = (title: string, ids: string[], action: string) => ids.length > 0 && (
     <section aria-label={title} className="space-y-2">

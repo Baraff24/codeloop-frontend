@@ -18,6 +18,8 @@ interface Stub {
   signedIn?: boolean;
   /** Held until the test releases it. */
   closeGate?: Promise<void>;
+  logoutGate?: Promise<void>;
+  eventsFail?: boolean;
   calls: string[];
 }
 
@@ -36,7 +38,13 @@ async function stubApi(page: Page, stub: Stub) {
     if (key === 'GET /gamification/me/progress/') return reply(route, { total_xp: 0, ...pageOf([]) });
     if (key === 'GET /learning/exercises/') return reply(route, pageOf([exercise]));
     if (key === 'GET /learning/sessions/') return reply(route, pageOf(stub.sessions ?? []));
+    if (key === 'POST /auth/jwt/logout/') {
+      await stub.logoutGate;
+      signedIn = false;
+      return reply(route, {});
+    }
     if (key === 'GET /telemetry/events/') {
+      if (stub.eventsFail) return reply(route, { detail: 'History is down.' }, 500);
       return reply(route, pageOf(url.searchParams.has('exercise_id') ? [] : [{
         id: 'evt-1', session_id: 'done', exercise_id: 'ex-1', sequence_number: 1, kind: 'ATTEMPT_INCORRECT',
         status: 'PROCESSED', decision: null,
@@ -60,6 +68,18 @@ async function stubApi(page: Page, stub: Stub) {
 }
 
 const title = (page: Page) => page.getByRole('heading', { level: 1 });
+async function signIn(page: Page) {
+  await page.getByLabel('Email address').fill('ada@example.test');
+  await page.getByLabel('Password').fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Sign in with credentials' }).click();
+}
+
+function gate() {
+  let release = () => {};
+  const closed = new Promise<void>((resolve) => { release = resolve; });
+  return { closed, release: () => release() };
+}
+
 const closes = (stub: Stub) => stub.calls.filter((call) => call.endsWith('/close/'));
 
 test('a refreshed recap reads the closed session and its events', async ({ page }) => {
@@ -115,9 +135,7 @@ test('an expired sign-in returns to the exercise after signing in again', async 
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page).toHaveURL(/\/login$/);
 
-  await page.getByLabel('Email address').fill('ada@example.test');
-  await page.getByLabel('Password').fill('not-a-real-password');
-  await page.getByRole('button', { name: 'Sign in with credentials' }).click();
+  await signIn(page);
   await expect(title(page)).toHaveText('Print a value');
   await expect(page).toHaveURL(/\/app\/exercise\/ex-1$/);
 });
@@ -140,6 +158,51 @@ test('a session that closes late does not pull the student away', async ({ page 
   release();
   await refreshed;
   await expect(page.getByRole('button', { name: 'Start practising' })).toBeEnabled();
+  await expect(title(page)).toHaveText('Your path');
+  await expect(page).toHaveURL(/\/app$/);
+});
+
+test('nothing opens in a session that is closing', async ({ page }) => {
+  const close = gate();
+  const stub: Stub = { calls: [], sessions: [session('open', 'ACTIVE')], closeGate: close.closed };
+  await stubApi(page, stub);
+  await page.goto('/app');
+  const row = page.getByRole('listitem').getByRole('button', { name: /Print a value/ });
+  await row.click();
+  await page.getByRole('button', { name: 'End session' }).click();
+  await page.goBack();
+  await expect(title(page)).toHaveText('Your path');
+  await expect(row).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Continue/ })).toBeDisabled();
+
+  close.release();
+  await expect(row).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Start practising' })).toBeEnabled();
+});
+
+test('without the history the recap claims only what close said', async ({ page }) => {
+  const stub: Stub = { calls: [], sessions: [session('open', 'ACTIVE')], eventsFail: true };
+  await stubApi(page, stub);
+  await page.goto('/app/exercise/ex-1');
+  await page.getByRole('button', { name: 'End session' }).click();
+  await expect(title(page)).toHaveText('You earned 0 XP this session');
+  await expect(page.getByRole('status')).toContainText('list of your exercises could not be loaded');
+});
+
+test('an exercise address does not survive an explicit sign-out', async ({ page }) => {
+  const logout = gate();
+  const stub: Stub = { calls: [], sessions: [session('open', 'ACTIVE')], logoutGate: logout.closed };
+  await stubApi(page, stub);
+  await page.goto('/app');
+  await page.getByRole('listitem').getByRole('button', { name: /Print a value/ }).click();
+  await page.getByRole('button', { name: 'Dashboard' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  // Back while the sign-out is in flight: the address is an exercise when it completes.
+  await page.goBack();
+  await expect(title(page)).toHaveText('Print a value');
+  logout.release();
+  await expect(page).toHaveURL(/\/login$/);
+  await signIn(page);
   await expect(title(page)).toHaveText('Your path');
   await expect(page).toHaveURL(/\/app$/);
 });
