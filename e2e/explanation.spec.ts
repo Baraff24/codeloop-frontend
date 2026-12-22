@@ -16,5 +16,6 @@ test('the demo explains a solution only after a correct answer', async ({ page }
   await page.getByRole('radio', { name: '1 2 3', exact: true }).check();
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(why).toBeVisible();
+  await expect(page.getByText('Preparing your next exercise…')).toBeVisible();
   await expect(feedback).toContainText('stops before 4');
 });

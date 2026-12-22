@@ -409,10 +409,25 @@ test('the explanation comes only with a correct answer', () => {
     { session_id: session.id, exercise_id, submission_key: `${exercise_id}-${answer}`, answer },
   ).attempt;
 
-  for (const [id, wrong, right] of [['ex-l1-loops-boundary', 'b', 'a'], ['ex-l1-lists-middle-slice', '3', '4']]) {
-    assert.equal(submit(id, wrong).explanation, '');
+  // [exercise, wrong answer, right answer]
+  const cases = [
+    ['ex-l1-loops-boundary', 'b', 'a'],
+    ['ex-l1-lists-middle-slice', '3', '4'],
+    ['ex-l1-funcs-default-return', 'a', 'b'],
+    ['ex-l2-loops-even-sum', 'n', 'n % 2 == 0'],
+    ['ex-l2-lists-aliasing', 'a', 'b'],
+    ['ex-l2-funcs-recursive-count', 'lst', 'lst[1:]'],
+    ['ex-l3-loops-reverse-step', 'b', 'a'],
+    ['ex-l3-lists-mutable-default', '[]', 'None'],
+    ['ex-l3-funcs-recursive-trace', 'a', 'b'],
+  ];
+  assert.deepEqual(cases.map(([id]) => id).sort(), backend.getExercises().map(({ id }) => id).sort());
+
+  for (const [id, wrong, right] of cases) {
+    assert.equal(submit(id, wrong).explanation, '', id);
     const attempt = submit(id, right);
-    assert.ok(attempt.explanation);
-    assert.notEqual(attempt.explanation, attempt.feedback);
+    assert.equal(attempt.outcome, AttemptOutcome.CORRECT, id);
+    assert.ok(attempt.explanation, id);
+    assert.notEqual(attempt.explanation, attempt.feedback, id);
   }
 });

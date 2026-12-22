@@ -356,6 +356,22 @@ export async function logout(): Promise<void> {
   });
 }
 
+/**
+ * Ends whatever sign-in this browser holds, without holding up the page for long.
+ * False when one may be left. A 401 means there was none.
+ */
+export function signOutQuietly(waitMs = 2_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, waitMs, false);
+    void logout()
+      .then(() => true, (error: unknown) => error instanceof ApiError && error.status === 401)
+      .then((signedOut) => {
+        clearTimeout(timer);
+        resolve(signedOut);
+      });
+  });
+}
+
 export async function getMe(): Promise<AuthResponse | null> {
   if (USE_MOCK) {
     try {

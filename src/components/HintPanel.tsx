@@ -13,6 +13,8 @@ export interface HintPanelProps {
   hintUnavailable: boolean;
   levelNotice: AdaptationDecision | null;
   onCheckStatus: () => void;
+  /** The latest answer was correct, so no hint is being waited for. */
+  solved: boolean;
 }
 
 function Why({ reason, ruleCode }: { reason: string; ruleCode: RuleCode }) {
@@ -32,11 +34,12 @@ export default function HintPanel({
   hintUnavailable,
   levelNotice,
   onCheckStatus,
+  solved,
 }: HintPanelProps) {
   const region = useRef<HTMLDivElement>(null);
   const problem = pollStatus === 'timeout'
     ? 'This is taking longer than usual. You can keep going.'
-    : pollStatus === 'failed' ? 'We could not check for a hint. You can keep going.' : null;
+    : pollStatus === 'failed' ? `We could not ${solved ? 'check your next step' : 'check for a hint'}. You can keep going.` : null;
 
   return (
     <div ref={region} tabIndex={-1} aria-label="Hints" role="group" className="space-y-3 empty:my-0 focus:outline-none">
@@ -55,7 +58,7 @@ export default function HintPanel({
         </div>
       )}
       {pollStatus === 'answered_adaptation_pending' && (
-        <p className="text-sm text-slate-600">Checking if a hint can help…</p>
+        <p className="text-sm text-slate-600">{solved ? 'Preparing your next exercise…' : 'Checking if a hint can help…'}</p>
       )}
       {problem && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">

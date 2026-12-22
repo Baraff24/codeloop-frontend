@@ -55,7 +55,12 @@ test('the sign-in page leads to the reset request, which can be corrected and re
 });
 
 test('a reset link sets the password after a field error, and leaves the address bar', async ({ page }) => {
-  const calls = await stubApi(page, [400, { new_password2: ['This password is too common.'] }], [200, { detail: 'done' }]);
+  const calls = await stubApi(page,
+    [400, { new_password2: ['This password is too common.'] }],
+    [200, { detail: 'done' }],
+    [200, { csrf_token: 'csrf' }],
+    [200, { detail: 'signed out' }],
+  );
   await page.goto('/reset-password/MQ/abc-123');
   await expect(page).toHaveURL(/\/reset-password$/);
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
@@ -72,7 +77,10 @@ test('a reset link sets the password after a field error, and leaves the address
   expect(calls.map(({ path, authorization }) => [path, authorization])).toEqual([
     ['/auth/password-reset-confirm/MQ/abc-123/', undefined],
     ['/auth/password-reset-confirm/MQ/abc-123/', undefined],
+    ['/auth/jwt/csrf/', undefined],
+    ['/auth/jwt/logout/', undefined],
   ]);
+  await expect(page.getByText('may still be signed in')).toHaveCount(0);
   expect(calls[0].body).toEqual({
     uid: 'MQ', token: 'abc-123', new_password1: 'not-a-real-password', new_password2: 'not-a-real-password',
   });
@@ -93,4 +101,32 @@ test('a used, broken or reloaded link is explained', async ({ page }) => {
     await expect(title(page), path).toHaveText('This link is invalid or has expired');
   }
   expect(calls).toHaveLength(1);
+});
+
+test('a lost reply and a failed sign-out are explained', async ({ page }) => {
+  await stubApi(page, null, [400, { token: ['Invalid value'] }]);
+  await page.goto('/reset-password/MQ/lost-1');
+  await choosePassword(page);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await expect(title(page)).toHaveText('This link is invalid or has expired');
+  await expect(page.getByText('may already have been changed')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Try signing in' })).toHaveAttribute('href', '/login');
+
+  await page.unrouteAll();
+  await stubApi(page, [200, { detail: 'done' }], [200, { csrf_token: 'csrf' }], [500, { detail: 'broken' }]);
+  await page.goto('/reset-password/MQ/ok-1');
+  await choosePassword(page);
+  await expect(title(page)).toHaveText('Password changed');
+  await expect(page.getByText('may still be signed in')).toBeVisible();
+});
+
+test('both password pages fit a 360px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubApi(page);
+  for (const path of ['/forgot-password', '/reset-password/MQ/abc-1']) {
+    await page.goto(path);
+    await expect(title(page)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);
+  }
 });

@@ -390,6 +390,7 @@ export default function SessionWorkspace({
                 hintUnavailable={Boolean(hintsExhaustedByExercise[currentExercise.id])}
                 levelNotice={difficultyNotice}
                 onCheckStatus={checkStatusNow}
+                solved={isSolved}
               />
               {workspaceMessage && (
                 <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">

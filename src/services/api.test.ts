@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ApiError, confirmPasswordReset, getExercises, getMe, login, logout, passwordResetProblem,
-  requestPasswordReset, submitAttempt,
+  requestPasswordReset, signOutQuietly, submitAttempt,
 } from './api.ts';
 
 const user = { id: '1', username: 'student', email: 'student@example.test' };
@@ -160,4 +160,28 @@ test('a failed password reset is sorted into link, field and form problems', () 
     { ...none, password1: 'Too long.', password2: 'Too short. Too common.' });
   assert.deepEqual(bad({ detail: 'Nope.' }), { ...none, form: 'Bad request' });
   assert.deepEqual(passwordResetProblem(new ApiError(0, 'Offline.')), { ...none, form: 'Offline.' });
+});
+
+test('a quiet sign-out reports whether a sign-in may be left, and never takes long', async (t) => {
+  let reply = () => Promise.resolve(json({ detail: 'Signed out.' }));
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url === '/api/v1/auth/jwt/csrf/' ? json({ csrf_token: 'csrf' }) : reply());
+
+  assert.equal(await signOutQuietly(), true);
+  reply = async () => json({ detail: 'No cookie.' }, 401);
+  assert.equal(await signOutQuietly(), true);
+  reply = async () => json({ detail: 'Broken.' }, 500);
+  assert.equal(await signOutQuietly(), false);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let answer = (_: Response) => {};
+  let asked = () => {};
+  const reached = new Promise<void>((resolve) => { asked = resolve; });
+  reply = () => new Promise<Response>((resolve) => { answer = resolve; asked(); });
+  const slow = signOutQuietly(2_000);
+  await reached;
+  t.mock.timers.tick(2_000);
+  assert.equal(await slow, false);
+  // Lets the held request end, so that the cookie lock is free again.
+  answer(json({ detail: 'Signed out.' }));
 });
