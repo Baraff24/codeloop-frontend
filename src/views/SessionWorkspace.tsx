@@ -5,7 +5,7 @@ import ExercisePanel from '../components/ExercisePanel.tsx';
 import FeedbackPanel from '../components/FeedbackPanel.tsx';
 import HintPanel from '../components/HintPanel.tsx';
 import { useEventPolling } from '../hooks/useEventPolling.ts';
-import { ApiError, USE_MOCK, createTelemetryEvent, getNextExercise, getSessionEvents, getTelemetryEvent, submitAttempt } from '../services/api.ts';
+import { ApiError, USE_MOCK, createTelemetryEvent, getNextExercise, getSessionEvents, getTelemetryEvent, isSessionClosed, submitAttempt } from '../services/api.ts';
 import {
   AdaptationAction,
   AttemptOutcome,
@@ -41,6 +41,7 @@ export interface SessionWorkspaceProps {
   onEndSession: () => void;
   onBackToDashboard: () => void;
   onSimulationTick: () => void;
+  onSessionClosed: (sessionId: string) => void;
   isClosingSession: boolean;
 }
 
@@ -56,6 +57,7 @@ export default function SessionWorkspace({
   onEndSession,
   onBackToDashboard,
   onSimulationTick,
+  onSessionClosed,
   isClosingSession,
 }: SessionWorkspaceProps) {
   const { id: sessionId, topic, current_difficulty: targetDifficulty } = session;
@@ -198,6 +200,8 @@ export default function SessionWorkspace({
     setIsConflictError(false);
     setWorkspaceMessage('');
     setLiveAnnouncement('');
+    // The previous verdict must not read as the one on this answer.
+    setAttemptResult(null);
     try {
       const response = await submitAttempt({
         session_id: sessionId,
@@ -227,6 +231,7 @@ export default function SessionWorkspace({
         void onProgressUpdate(currentExercise.id, response.total_xp);
       }
     } catch (error) {
+      if (isSessionClosed(error)) return onSessionClosed(sessionId);
       setIsConflictError(error instanceof ApiError && error.status === 409 && /submission key/i.test(error.message));
       setCanRetrySubmission(error instanceof ApiError && (error.status === 0 || error.status >= 500));
       setSubmitError(error instanceof Error ? error.message : 'Your answer could not be sent.');
@@ -255,6 +260,7 @@ export default function SessionWorkspace({
       setHintKey(generateUuid());
       waitForDecision(event.id);
     } catch (error) {
+      if (isSessionClosed(error)) return onSessionClosed(sessionId);
       if (error instanceof ApiError && error.status === 409) setHintKey(generateUuid());
       setHintError(error instanceof Error ? error.message : 'A hint could not be requested right now.');
     } finally {
@@ -288,14 +294,17 @@ export default function SessionWorkspace({
       onDifficultyUpdate(sessionId, recommendation.difficulty);
       // The student has moved on with Back or Forward: this late answer must not pull them away.
       if (!alive.current) return;
-      if (!recommendation.exercise) {
-        setWorkspaceMessage('There are no unfinished exercises at this level. Pick another from the dashboard or end the session.');
-      } else if (recommendation.exercise.id === exerciseId) {
+      // The API recommends at the session's level only: go on with whatever is left.
+      const next = recommendation.exercise ?? skipTarget;
+      if (!next) {
+        setWorkspaceMessage('You solved every exercise. End the session, or practise one again from the dashboard.');
+      } else if (next.id === exerciseId) {
         setWorkspaceMessage('This is still the recommended exercise. Finish it or skip it to continue.');
       } else {
-        onExerciseChange(recommendation.exercise);
+        onExerciseChange(next);
       }
     } catch (error) {
+      if (isSessionClosed(error)) return onSessionClosed(sessionId);
       setWorkspaceMessage(error instanceof Error ? error.message : 'Unable to load the next exercise.');
     } finally {
       setIsAdvancing(false);

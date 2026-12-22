@@ -130,3 +130,18 @@ test('both password pages fit a 360px screen', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);
   }
 });
+
+test('a link found used after a lost reply signs out before offering the sign-in', async ({ page }) => {
+  const calls = await stubApi(page,
+    null,
+    [400, { token: ['Invalid value'] }],
+    [200, { csrf_token: 'csrf' }],
+    [200, { detail: 'signed out' }],
+  );
+  await page.goto('/reset-password/MQ/abc-123');
+  await choosePassword(page);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await expect(page.getByRole('link', { name: 'Try signing in' })).toBeVisible();
+  expect(calls.map(({ path }) => path).slice(2)).toEqual(['/auth/jwt/csrf/', '/auth/jwt/logout/']);
+});

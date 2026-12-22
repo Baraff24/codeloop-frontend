@@ -20,6 +20,17 @@ interface Stub {
   closeGate?: Promise<void>;
   logoutGate?: Promise<void>;
   eventsFail?: boolean;
+  exercises?: (typeof exercise)[];
+  solved?: string[];
+  /** Status and body of the next attempts; without any, the sign-in expires. */
+  attempts?: [number, unknown][];
+  /** What the next-exercise and hint requests answer; unset, they are not stubbed. */
+  next?: [number, unknown];
+  hint?: [number, unknown];
+  logoutStatus?: number;
+  progressFails?: boolean;
+  /** Statuses of the next reads of one session, before the normal reply. */
+  sessionFailures?: number[];
   calls: string[];
 }
 
@@ -35,13 +46,19 @@ async function stubApi(page: Page, stub: Stub) {
     if (key === 'GET /auth/jwt/csrf/') return reply(route, { csrf_token: 'csrf' });
     if (key === 'POST /auth/jwt/refresh/') return signedIn ? reply(route, tokens) : reply(route, { detail: 'Signed out.' }, 401);
     if (key === 'POST /auth/jwt/login/') { signedIn = true; return reply(route, tokens); }
-    if (key === 'GET /gamification/me/progress/') return reply(route, { total_xp: 0, ...pageOf([]) });
-    if (key === 'GET /learning/exercises/') return reply(route, pageOf([exercise]));
+    if (key === 'GET /gamification/me/progress/') {
+      if (stub.progressFails) return reply(route, { detail: 'Progress is down.' }, 500);
+      return reply(route, { total_xp: 0, ...pageOf((stub.solved ?? []).map((exercise_id) => ({ exercise_id }))) });
+    }
+    if (key === 'GET /learning/exercises/') return reply(route, pageOf(stub.exercises ?? [exercise]));
     if (key === 'GET /learning/sessions/') return reply(route, pageOf(stub.sessions ?? []));
+    if (key === 'POST /learning/sessions/') return reply(route, session('new', 'ACTIVE'), 201);
+    if (id && stub.next && key.endsWith('/next-exercise/')) return reply(route, stub.next[1], stub.next[0]);
+    if (stub.hint && key === 'POST /telemetry/events/') return reply(route, stub.hint[1], stub.hint[0]);
     if (key === 'POST /auth/jwt/logout/') {
       await stub.logoutGate;
       signedIn = false;
-      return reply(route, {});
+      return reply(route, {}, stub.logoutStatus);
     }
     if (key === 'GET /telemetry/events/') {
       if (stub.eventsFail) return reply(route, { detail: 'History is down.' }, 500);
@@ -51,6 +68,8 @@ async function stubApi(page: Page, stub: Stub) {
       }]));
     }
     if (id && key === `GET /learning/sessions/${id}/`) {
+      const failure = stub.sessionFailures?.shift();
+      if (failure) return reply(route, { detail: 'Try later.' }, failure);
       return id === 'gone' ? reply(route, { detail: 'Not found.' }, 404)
         : reply(route, session(id, id === 'done' ? 'CLOSED' : 'ACTIVE'));
     }
@@ -58,7 +77,14 @@ async function stubApi(page: Page, stub: Stub) {
       await stub.closeGate;
       return reply(route, { ...session(id, 'CLOSED'), session_xp_earned: 0 });
     }
+    if (key.startsWith('GET /telemetry/events/')) return reply(route, { id: 'evt-2', status: 'PROCESSED', decision: null });
     if (key === 'POST /learning/attempts/') {
+      const attempt = stub.attempts?.shift();
+      if (attempt) {
+        const sent = route.request().postDataJSON();
+        if ((attempt[1] as { outcome?: string }).outcome === 'CORRECT') (stub.solved ??= []).push(sent.exercise_id);
+        return reply(route, attempt[1], attempt[0]);
+      }
       // The access token is refused and the refresh cookie is gone: the sign-in has expired.
       signedIn = false;
       return reply(route, { detail: 'Token expired.' }, 401);
@@ -205,4 +231,143 @@ test('an exercise address does not survive an explicit sign-out', async ({ page 
   await signIn(page);
   await expect(title(page)).toHaveText('Your path');
   await expect(page).toHaveURL(/\/app$/);
+});
+
+const numbered = (n: number) => ({ ...exercise, id: `ex-${n}`, title: `Exercise ${n}`, difficulty: n === 1 ? 1 : 2 });
+const graded = (outcome: 'CORRECT' | 'INCORRECT'): [number, unknown] => [201, {
+  id: 'att', outcome, feedback: 'Checked.', explanation: outcome === 'CORRECT' ? 'Because it prints.' : '',
+  first_completion: outcome === 'CORRECT', xp_awarded: 0, event_id: 'evt-2',
+}];
+async function answer(page: Page, text = '1') {
+  await page.getByRole('textbox', { name: 'Your answer' }).fill(text);
+  await page.getByRole('button', { name: 'Check answer' }).click();
+}
+
+test('a level with nothing left still opens unsolved exercises until all are solved', async ({ page }) => {
+  const stub: Stub = {
+    calls: [],
+    exercises: [numbered(1), numbered(2), numbered(3)],
+    solved: ['ex-1'],
+    attempts: [graded('CORRECT'), graded('CORRECT')],
+    next: [200, { difficulty: 1, exercise: null }],
+  };
+  await stubApi(page, stub);
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Continue practising' }).or(page.getByRole('button', { name: 'Start practising' })).click();
+  await expect(title(page)).toHaveText('Exercise 2');
+  await answer(page);
+  await expect(page.getByRole('heading', { name: 'Why it works' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next exercise' }).click();
+  await expect(title(page)).toHaveText('Exercise 3');
+  await answer(page);
+  await page.getByRole('button', { name: 'Next exercise' }).click();
+  await expect(page.getByText('You solved every exercise.')).toBeVisible();
+  await page.getByRole('button', { name: 'Dashboard' }).click();
+  await page.getByRole('button', { name: 'Continue practising' }).click();
+  await expect(page.getByRole('alert')).toContainText('You solved every exercise.');
+});
+
+test('a 401 from sign-out ends the sign-in in this tab', async ({ page }) => {
+  const stub: Stub = { calls: [], logoutStatus: 401 };
+  await stubApi(page, stub);
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+const closed: [number, unknown] = [409, { detail: 'The session is closed.' }];
+for (const action of ['answer', 'hint', 'next exercise'] as const) {
+  test(`a session closed elsewhere is dropped on ${action}`, async ({ page }) => {
+    const stub: Stub = {
+      calls: [],
+      sessions: [session('open', 'ACTIVE')],
+      attempts: [action === 'answer' ? closed : graded('CORRECT')],
+      hint: closed,
+      next: closed,
+    };
+    await stubApi(page, stub);
+    await page.goto('/app/exercise/ex-1');
+    if (action === 'hint') await page.getByRole('button', { name: 'Get a hint' }).click();
+    else await answer(page);
+    if (action === 'next exercise') await page.getByRole('button', { name: 'Next exercise' }).click();
+
+    await expect(title(page)).toHaveText('Your path');
+    await expect(page.getByRole('alert')).toContainText('That session was closed.');
+    await expect(page.getByRole('button', { name: /^Continue:/ })).toHaveCount(0);
+    expect(stub.calls).not.toContain('POST /learning/sessions/');
+
+    stub.next = [200, { difficulty: 1, exercise }];
+    await page.getByRole('button', { name: /^(Start|Continue) practising$/ }).click();
+    await expect(title(page)).toHaveText('Print a value');
+    expect(stub.calls).toContain('POST /learning/sessions/');
+  });
+}
+
+test('a reused submission key keeps the session', async ({ page }) => {
+  const stub: Stub = {
+    calls: [],
+    sessions: [session('open', 'ACTIVE')],
+    attempts: [[409, { detail: 'This submission key was already used with different input.' }]],
+  };
+  await stubApi(page, stub);
+  await page.goto('/app/exercise/ex-1');
+  await answer(page);
+  await expect(page.getByRole('button', { name: 'Send as a new answer' })).toBeVisible();
+  await expect(title(page)).toHaveText('Print a value');
+});
+
+test('the error message never keeps the next button out of reach', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const stub: Stub = { calls: [], sessions: [session('open', 'ACTIVE')], attempts: [graded('CORRECT')] };
+  await stubApi(page, stub);
+  await page.goto('/app/exercise/ex-1');
+  await expect(title(page)).toHaveText('Print a value');
+  stub.progressFails = true;
+  await answer(page);
+  await expect(page.getByRole('alert')).toContainText('could not be refreshed');
+  // The page scrolls smoothly: jump, so that the boxes are read at the very end.
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+  const next = (await page.getByRole('button', { name: 'Next exercise' }).boundingBox())!;
+  const alert = (await page.getByRole('alert').boundingBox())!;
+  expect(next.y + next.height).toBeLessThanOrEqual(alert.y);
+  await expect(page.getByRole('alert')).toBeInViewport();
+});
+
+test('a failed new answer does not keep the previous verdict', async ({ page }) => {
+  const stub: Stub = {
+    calls: [],
+    sessions: [session('open', 'ACTIVE')],
+    attempts: [graded('INCORRECT'), [500, { detail: 'Broken.' }]],
+  };
+  await stubApi(page, stub);
+  await page.goto('/app/exercise/ex-1');
+  await answer(page);
+  await expect(page.getByRole('region', { name: 'Feedback' })).toContainText('Not quite');
+  await answer(page, '2');
+  await expect(page.getByRole('alert')).toContainText('Broken.');
+  await expect(page.getByRole('region', { name: 'Feedback' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check answer' })).toBeFocused();
+});
+
+test('a refreshed history hands focus to the recap heading', async ({ page }) => {
+  const stub: Stub = { calls: [], eventsFail: true };
+  await stubApi(page, stub);
+  await page.goto('/app/recap/done');
+  const refresh = page.getByRole('button', { name: 'Refresh history' });
+  await expect(refresh).toBeVisible();
+  stub.eventsFail = false;
+  await refresh.press('Enter');
+  await expect(refresh).toHaveCount(0);
+  await expect(title(page)).toBeFocused();
+});
+
+test('a recap that fails to load for a moment keeps its address and can be retried', async ({ page }) => {
+  const stub: Stub = { calls: [], sessionFailures: [503] };
+  await stubApi(page, stub);
+  await page.goto('/app/recap/done');
+  await expect(page.getByRole('alert')).toContainText('Try later.');
+  await expect(page).toHaveURL(/\/app\/recap\/done$/);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(title(page)).toHaveText('You solved 0 exercises and earned 0 XP');
 });

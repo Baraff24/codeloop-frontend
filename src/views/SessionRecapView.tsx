@@ -97,6 +97,14 @@ export default function SessionRecapView({
     decisions,
   } = recap;
 
+  // "Refresh history" goes away when it works: keep the focus on the page.
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (historyStatus || !refreshed.current) return;
+    refreshed.current = false;
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [historyStatus]);
+
   const { solved, retry } = recapLists(results, completedIds);
   // After a refresh the answers are unknown until the history arrives: claim nothing before that.
   const known = !historyStatus || results.length > 0;
@@ -160,7 +168,7 @@ export default function SessionRecapView({
         {historyStatus && (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
             <p role="status">{historyStatus}</p>
-            <button type="button" className="font-medium text-indigo-700" onClick={onRefreshHistory}>
+            <button type="button" className="font-medium text-indigo-700" onClick={() => { refreshed.current = true; onRefreshHistory(); }}>
               Refresh history
             </button>
           </div>

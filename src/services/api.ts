@@ -344,13 +344,23 @@ export async function login(identifier: string, password: string): Promise<AuthR
   });
 }
 
+/** The 409 of a session that ended elsewhere, not the one of a reused idempotency key. */
+export function isSessionClosed(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && /session is closed/i.test(error.message);
+}
+
+/** A 401 means there was no sign-in left to end. */
 export async function logout(): Promise<void> {
   if (USE_MOCK) {
     await runMock(() => defaultMockBackend.logout(), 80);
     return;
   }
   await withCookieLock(async () => {
-    await postWithCookie<void>('/auth/jwt/logout/');
+    try {
+      await postWithCookie<void>('/auth/jwt/logout/');
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    }
     browserTokens = null;
     csrfToken = null;
   });
@@ -358,13 +368,13 @@ export async function logout(): Promise<void> {
 
 /**
  * Ends whatever sign-in this browser holds, without holding up the page for long.
- * False when one may be left. A 401 means there was none.
+ * False when one may be left.
  */
 export function signOutQuietly(waitMs = 2_000): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, waitMs, false);
     void logout()
-      .then(() => true, (error: unknown) => error instanceof ApiError && error.status === 401)
+      .then(() => true, () => false)
       .then((signedOut) => {
         clearTimeout(timer);
         resolve(signedOut);

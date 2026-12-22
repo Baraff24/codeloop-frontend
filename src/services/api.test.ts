@@ -185,3 +185,27 @@ test('a quiet sign-out reports whether a sign-in may be left, and never takes lo
   // Lets the held request end, so that the cookie lock is free again.
   answer(json({ detail: 'Signed out.' }));
 });
+
+test('every page of the catalogue is read, whatever origin the next link names', async (t) => {
+  // Page links are resolved against the address of the page.
+  Object.assign(globalThis, { window: { location: { origin: 'http://app.test' } } });
+  t.after(() => { delete (globalThis as { window?: unknown }).window; });
+  const exercise = (id: string) => ({ id, title: `01. ${id}`, options: [] });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    switch (url) {
+      case '/api/v1/auth/jwt/csrf/':
+        return json({ csrf_token: 'csrf' });
+      case '/api/v1/auth/jwt/refresh/':
+        return json(jwt('sign-in', 'access'));
+      case '/api/v1/learning/exercises/':
+        return json({ next: 'http://django.test:8000/api/v1/learning/exercises/?page=2', results: [exercise('one')] });
+      case '/api/v1/learning/exercises/?page=2':
+        return json({ next: null, results: [exercise('two')] });
+      default:
+        assert.fail(`Unexpected request to ${url}`);
+    }
+  });
+
+  await getMe();
+  assert.deepEqual((await getExercises()).map(({ id }) => id), ['one', 'two']);
+});

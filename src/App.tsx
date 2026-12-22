@@ -14,6 +14,7 @@ import {
   getProgress,
   getSession,
   getSessionEvents,
+  isSessionClosed,
   login,
   logout,
 } from './services/api.ts';
@@ -31,6 +32,7 @@ import {
   type SessionRecapData,
 } from './types/index.ts';
 import { DASHBOARD, appPath, parseAppPath, type AppRoute } from './utils/appPath.ts';
+import { nextUnsolved } from './utils/exerciseText.ts';
 import DashboardView from './views/DashboardView.tsx';
 import EmailConfirmationView from './views/EmailConfirmationView.tsx';
 import ForgotPasswordView from './views/ForgotPasswordView.tsx';
@@ -134,6 +136,8 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   const [requestedExerciseId, setRequestedExerciseId] = useState<string | null>(null);
   const [sessionAttempts, setSessionAttempts] = useState<SessionAttemptEntry[]>([]);
   const [sessionRecap, setSessionRecap] = useState<SessionRecapData | null>(null);
+  const [recapError, setRecapError] = useState('');
+  const [recapLoad, setRecapLoad] = useState(0);
   const [recapRefresh, setRecapRefresh] = useState(0);
 
   const [isStartingSession, setIsStartingSession] = useState(false);
@@ -150,7 +154,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   // Position of the current and of the newest history entry, to tell Back from Forward.
   const entry = useRef<number>(window.history.state?.i ?? 0);
   const newestEntry = useRef(entry.current);
-  const hasSession = useRef(false);
+  const activeSessionId = useRef<string | null>(null);
 
   const enter = useCallback((next: Phase) => {
     phaseRef.current = next;
@@ -231,7 +235,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
       if (phaseRef.current !== 'app') return;
       const next = parseAppPath(window.location.pathname) ?? DASHBOARD;
       // With no session an exercise entry is a dead one: step over it, the way the student was going.
-      if (next.page === 'exercise' && !hasSession.current) {
+      if (next.page === 'exercise' && !activeSessionId.current) {
         if (back && at > 0) return window.history.back();
         if (!back && at < newestEntry.current) return window.history.forward();
       }
@@ -281,7 +285,15 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
     }
   };
 
-  useEffect(() => { hasSession.current = activeSession !== null; }, [activeSession]);
+  useEffect(() => { activeSessionId.current = activeSession?.id ?? null; }, [activeSession]);
+
+  // Ended in another tab. No new one is started here: that is for the student to ask.
+  const handleSessionClosed = useCallback((sessionId: string) => {
+    if (activeSessionId.current !== sessionId) return;
+    setActiveSession(null);
+    setOpenedExerciseId(null);
+    redirectToDashboard('That session was closed. Start a new one to keep practising.');
+  }, [redirectToDashboard]);
 
   const exerciseRouteId = route.page === 'exercise' ? route.id : null;
   const routeExercise = exercises.find(({ id }) => id === exerciseRouteId) ?? null;
@@ -322,8 +334,8 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
     setActionError('');
     const run = authLoad.current;
     const startedAt = navigation.current;
+    let session = activeSession;
     try {
-      let session = activeSession;
       if (!session) {
         session = await createSession();
         if (run !== authLoad.current) return;
@@ -345,7 +357,10 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
           if (run !== authLoad.current) return;
           // The session may have been closed while this was on its way.
           handleDifficultyUpdate(session.id, recommendation.difficulty);
-          exercise = recommendation.exercise;
+          // The API recommends at the session's level only: go on with whatever is left.
+          const { topic } = session;
+          exercise = recommendation.exercise ?? nextUnsolved(
+            exercises.filter((candidate) => !topic || candidate.topic === topic), undefined, completed);
         }
       }
 
@@ -353,13 +368,15 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
       if (exercise) openExercise(exercise);
       else {
         navigate(DASHBOARD);
-        setActionError('There are no unfinished exercises at your level. Pick one from the list.');
+        setActionError('You solved every exercise. Pick one from the list to practise it again.');
       }
     } catch (error) {
       if (run !== authLoad.current) return;
-      if (error instanceof ApiError && error.status === 409) {
-        setActiveSession(null);
-        setOpenedExerciseId(null);
+      if (session && isSessionClosed(error)) {
+        // The ref may not have caught up with a session created just above.
+        activeSessionId.current = session.id;
+        handleSessionClosed(session.id);
+        return;
       }
       setActionError(error instanceof Error ? error.message : 'Unable to open the practice session.');
     } finally {
@@ -444,6 +461,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
     }
     let cancelled = false;
     const run = authLoad.current;
+    setRecapError('');
     void (async () => {
       try {
         const { status } = await getSession(recapRouteId);
@@ -459,13 +477,16 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
       } catch (error) {
         // An expired sign-in keeps its own page and message.
         if (cancelled || run !== authLoad.current) return;
-        redirectToDashboard(error instanceof ApiError && error.status === 404
+        const message = error instanceof Error ? error.message : 'Unable to load the session recap.';
+        // A passing failure keeps the address, the only way back to this recap.
+        if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) setRecapError(message);
+        else redirectToDashboard(error instanceof ApiError && error.status === 404
           ? 'That session could not be found.'
-          : error instanceof Error ? error.message : 'Unable to load the session recap.');
+          : message);
       }
     })();
     return () => { cancelled = true; };
-  }, [closedSessionId, phase, recapRouteId, redirectToDashboard]);
+  }, [closedSessionId, phase, recapLoad, recapRouteId, redirectToDashboard]);
 
   useEffect(() => {
     if (USE_MOCK || !closedSessionId) return;
@@ -538,13 +559,6 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
 
   return (
     <>
-      {actionError && (
-        <div role="alert" className="fixed bottom-14 left-4 right-4 z-40 mx-auto flex max-w-lg items-center gap-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm">
-          <span className="flex-1">{actionError}</span>
-          <button type="button" className="font-medium" onClick={() => setActionError('')}>Dismiss</button>
-        </div>
-      )}
-
       {phase === 'login' && <LoginView onAuthenticated={loadAuthenticatedData} />}
 
       {phase === 'app' && route.page === 'dashboard' && (
@@ -578,6 +592,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
           onEndSession={() => void handleEndSession()}
           onBackToDashboard={handleReturnToDashboard}
           onSimulationTick={bumpSimulation}
+          onSessionClosed={handleSessionClosed}
           isClosingSession={isClosingSession}
         />
       )}
@@ -597,12 +612,27 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
         />
       ) : (
         <main className="min-h-screen bg-app-canvas flex flex-col items-center justify-center gap-3 p-4">
-          {loading('Loading the session recap…')}
+          {recapError ? (
+            <>
+              <p role="alert" className="text-sm text-slate-700">{recapError}</p>
+              <button type="button" autoFocus className="text-sm font-medium text-indigo-700" onClick={() => setRecapLoad((load) => load + 1)}>
+                Retry
+              </button>
+            </>
+          ) : loading('Loading the session recap…')}
           <button type="button" className="text-sm font-medium text-indigo-700 underline" onClick={handleReturnToDashboard}>
             Dashboard
           </button>
         </main>
       ))}
+
+      {/* After the page and sticky, not fixed: at the end of the scroll it covers nothing. */}
+      {actionError && (
+        <div role="alert" className="sticky bottom-14 z-40 mx-auto mb-4 flex w-[calc(100%-2rem)] max-w-lg items-center gap-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm">
+          <span className="flex-1">{actionError}</span>
+          <button type="button" className="font-medium" onClick={() => setActionError('')}>Dismiss</button>
+        </div>
+      )}
 
       {USE_MOCK && phase === 'app' && (
         <DevSimulationBar activeSessionId={activeSession?.id ?? null} refreshTrigger={simulationTick} />

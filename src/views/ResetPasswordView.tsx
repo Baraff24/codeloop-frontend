@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, confirmPasswordReset, signOutQuietly } from '../services/api.ts';
+import { ApiError, confirmPasswordReset, passwordResetProblem, signOutQuietly } from '../services/api.ts';
 import { Field, FormCard, PasswordPage, ResultCard, buttonClass, useResetForm } from './ForgotPasswordView.tsx';
 
 /** A pure read, so that StrictMode can run it twice before the address is cleared. */
@@ -25,6 +25,8 @@ export default function ResetPasswordView() {
       });
     } catch (error) {
       if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) setUnanswered(true);
+      // That card offers the sign-in page, which would open whichever account is signed in here.
+      else if (unanswered && passwordResetProblem(error).invalidLink) setMaybeSignedIn(!await signOutQuietly());
       throw error;
     }
     // Another account may be signed in here, and the sign-in page would open it.
@@ -56,6 +58,9 @@ export default function ResetPasswordView() {
       ) : !link || form.problem?.invalidLink ? (
         <ResultCard title="This link is invalid or has expired" failed>
           <p className="mt-3 text-sm leading-relaxed text-slate-600">Ask for a new one and use it from the latest email.</p>
+          {maybeSignedIn ? (
+            <p className="mt-3 text-sm leading-relaxed text-slate-600">Another account may still be signed in on this browser. Sign out of it first.</p>
+          ) : null}
           {unanswered ? (
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
               Your password may already have been changed, because an earlier try got no answer.{' '}
