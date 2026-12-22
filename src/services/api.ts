@@ -57,13 +57,14 @@ interface ClosedDjangoSession extends Session {
 }
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public data: ApiErrorPayload | null = null
-  ) {
+  status: number;
+  data: ApiErrorPayload | null;
+
+  constructor(status: number, message: string, data: ApiErrorPayload | null = null) {
     super(message);
     this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
   }
 }
 
