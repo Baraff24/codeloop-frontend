@@ -44,15 +44,19 @@ test('Back and Forward walk the dashboard, two exercises and the recap', async (
   await expect(page).toHaveTitle('Session recap · CodeLoop');
   expect(path(page)).toMatch(/^\/app\/recap\//);
 
-  // The ended session's exercise page never comes back, and no session is started for it.
+  // The ended session's exercise pages are skipped, and no session is started for them.
   await page.goBack();
   await expect(title(page)).toHaveText('Your path');
-  await expect(page.getByRole('alert')).toContainText('No practice session is open');
-  await expect(page.getByRole('button', { name: 'Continue practising' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Start practising' })).toBeVisible();
   expect(path(page)).toBe('/app');
   await page.goForward();
   await expect(title(page)).toHaveText(/You solved 0 exercises/);
+
+  // One dashboard visit, not one per exercise: the next Back leaves the app.
+  await page.goBack();
+  await expect(title(page)).toHaveText('Your path');
+  await page.goBack();
+  await expect(page).toHaveURL('about:blank');
 });
 
 test('a signed-out exercise address continues after sign-in through the main button', async ({ page }) => {
@@ -65,7 +69,7 @@ test('a signed-out exercise address continues after sign-in through the main but
   expect(path(page)).toBe(SLICE);
 });
 
-test('after an explicit sign-out the next sign-in lands on the dashboard', async ({ page }) => {
+test('Back after an explicit sign-out stays on sign-in, then lands on the dashboard', async ({ page }) => {
   await page.goto(SLICE);
   await signIn(page);
   await page.getByRole('button', { name: 'Start: Extract Middle Slice' }).click();

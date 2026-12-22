@@ -61,11 +61,13 @@ function buildRecap(
   initialDifficulty: number | undefined,
   attempts: SessionAttemptEntry[],
 ): SessionRecapData {
+  // The real API's history holds the whole session; answers seen since this sign-in may not.
+  const known = USE_MOCK ? attempts : [];
   return {
     session,
     initialDifficulty: initialDifficulty ?? session.initial_difficulty ?? session.current_difficulty,
     finalDifficulty: session.current_difficulty,
-    results: attempts.map((entry) => ({
+    results: known.map((entry) => ({
       exercise_id: entry.exercise_id,
       correct: entry.attempt.outcome === AttemptOutcome.CORRECT,
     })),
@@ -141,6 +143,10 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   // Counts view changes, so a late response can tell that the student has moved on.
   const navigation = useRef(0);
   const returnTo = useRef<AppRoute | null>(null);
+  // Position of the current and of the newest history entry, to tell Back from Forward.
+  const entry = useRef<number>(window.history.state?.i ?? 0);
+  const newestEntry = useRef(entry.current);
+  const hasSession = useRef(false);
 
   const enter = useCallback((next: Phase) => {
     phaseRef.current = next;
@@ -150,8 +156,12 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   /** Push for what the student does, replace for redirects and corrections. */
   const navigate = useCallback((next: AppRoute, replace = false) => {
     const path = appPath(next);
-    if (replace) window.history.replaceState(null, '', path);
-    else if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    if (replace) window.history.replaceState(window.history.state, '', path);
+    else if (window.location.pathname !== path) {
+      newestEntry.current = (window.history.state?.i ?? 0) + 1;
+      window.history.pushState({ i: newestEntry.current }, '', path);
+    }
+    entry.current = window.history.state?.i ?? 0;
     navigation.current += 1;
     setActionError('');
     setRoute(next);
@@ -184,7 +194,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   }, [enter, navigate]);
 
   const showLogin = useCallback(() => {
-    window.history.replaceState(null, '', '/login');
+    window.history.replaceState(window.history.state, '', '/login');
     enter('login');
   }, [enter]);
 
@@ -209,9 +219,19 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
 
   useEffect(() => {
     const onPopState = () => {
-      if (phaseRef.current === 'login') window.history.replaceState(null, '', '/login');
+      const at: number = window.history.state?.i ?? 0;
+      const back = at < entry.current;
+      entry.current = at;
+      if (phaseRef.current === 'login') window.history.replaceState(window.history.state, '', '/login');
       // While loading, the address is read when the data arrives.
-      if (phaseRef.current === 'app') navigate(parseAppPath(window.location.pathname) ?? DASHBOARD, true);
+      if (phaseRef.current !== 'app') return;
+      const next = parseAppPath(window.location.pathname) ?? DASHBOARD;
+      // With no session an exercise entry is a dead one: step over it, the way the student was going.
+      if (next.page === 'exercise' && !hasSession.current) {
+        if (back && at > 0) return window.history.back();
+        if (!back && at < newestEntry.current) return window.history.forward();
+      }
+      navigate(next, true);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -257,6 +277,8 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
     }
   };
 
+  useEffect(() => { hasSession.current = activeSession !== null; }, [activeSession]);
+
   const exerciseRouteId = route.page === 'exercise' ? route.id : null;
   const routeExercise = exercises.find(({ id }) => id === exerciseRouteId) ?? null;
   const exerciseProblem = !routeExercise
@@ -291,7 +313,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
   const requested = exercises.find(({ id }) => id === requestedExerciseId) ?? null;
 
   const handleStartOrResumeSession = async (explicitExercise?: Exercise) => {
-    if (isStartingSession || isSigningOut) return;
+    if (isStartingSession || isSigningOut || isClosingSession) return;
     setIsStartingSession(true);
     setActionError('');
     const run = authLoad.current;
@@ -317,7 +339,8 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
         } else {
           const recommendation = await getNextExercise(session.id);
           if (run !== authLoad.current) return;
-          setActiveSession({ ...session, current_difficulty: recommendation.difficulty });
+          // The session may have been closed while this was on its way.
+          handleDifficultyUpdate(session.id, recommendation.difficulty);
           exercise = recommendation.exercise;
         }
       }
@@ -416,6 +439,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
       return;
     }
     let cancelled = false;
+    const run = authLoad.current;
     void (async () => {
       try {
         const { status } = await getSession(recapRouteId);
@@ -429,7 +453,8 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
         setActiveSession((open) => open?.id === session.id ? null : open);
         setSessionRecap(buildRecap(session, undefined, []));
       } catch (error) {
-        if (cancelled) return;
+        // An expired sign-in keeps its own page and message.
+        if (cancelled || run !== authLoad.current) return;
         redirectToDashboard(error instanceof ApiError && error.status === 404
           ? 'That session could not be found.'
           : error instanceof Error ? error.message : 'Unable to load the session recap.');
@@ -458,7 +483,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
         if (controller.signal.aborted) return;
         setSessionRecap((recap) => recap && {
           ...recap,
-          historyStatus: error instanceof Error ? error.message : 'Unable to load the session history.',
+          historyStatus: `The list of your exercises could not be loaded.${error instanceof Error ? ` ${error.message}` : ''}`,
         });
       }
     };
@@ -530,7 +555,7 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
           onStartSession={() => void handleStartOrResumeSession(unfinished ?? requested ?? undefined)}
           onOpenExercise={(exercise) => void handleStartOrResumeSession(exercise)}
           onLogout={() => void handleLogout()}
-          isStartingSession={isStartingSession}
+          isStartingSession={isStartingSession || isClosingSession}
           isSigningOut={isSigningOut}
         />
       )}
