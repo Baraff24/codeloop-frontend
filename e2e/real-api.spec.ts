@@ -355,7 +355,8 @@ test('a refreshed history hands focus to the recap heading', async ({ page }) =>
   await stubApi(page, stub);
   await page.goto('/app/recap/done');
   const refresh = page.getByRole('button', { name: 'Refresh history' });
-  await expect(refresh).toBeVisible();
+  // The button is there from the start: wait for the failure, or the first read may succeed.
+  await expect(page.getByRole('status')).toContainText('could not be loaded');
   stub.eventsFail = false;
   await refresh.press('Enter');
   await expect(refresh).toHaveCount(0);
