@@ -43,6 +43,41 @@ test('public exercise endpoints return 9 exercises (3 per level) and never expos
   }
 });
 
+test('public exercises use the Django format: code inside the prompt, one blank when guided', () => {
+  const { backend } = setupAuthenticatedBackend();
+
+  for (const ex of backend.getExercises()) {
+    assert.equal('code_snippet' in ex, false);
+    assert.equal('slots' in ex, false);
+    assert.match(ex.prompt, /^.+\n\n[\s\S]+$/);
+    const blanks = ex.prompt.split('___').length - 1;
+    assert.equal(blanks, ex.kind === ExerciseKind.GUIDED_COMPLETION ? 1 : 0, ex.id);
+  }
+});
+
+test('guided answers are graded right or wrong, and a blank answer is rejected', () => {
+  const { backend } = setupAuthenticatedBackend();
+  const session = backend.createSession();
+  const submit = (answer: string, key: string, exercise_id = 'ex-l1-lists-middle-slice') =>
+    backend.submitAttempt({ session_id: session.id, exercise_id, submission_key: key, answer });
+
+  assert.equal(submit('3', 'wrong').attempt.outcome, AttemptOutcome.INCORRECT);
+  assert.equal(submit('5', 'too-far').attempt.outcome, AttemptOutcome.INCORRECT);
+  assert.equal(submit(' -1 ', 'negative').attempt.outcome, AttemptOutcome.CORRECT);
+  assert.equal(submit('4', 'positive').attempt.outcome, AttemptOutcome.CORRECT);
+  for (const [exerciseId, answer] of [
+    ['ex-l2-loops-even-sum', 'n%2==0'],
+    ['ex-l2-funcs-recursive-count', 'lst[1:]'],
+    ['ex-l3-lists-mutable-default', 'None'],
+  ]) {
+    assert.equal(submit(answer, exerciseId, exerciseId).attempt.outcome, AttemptOutcome.CORRECT);
+  }
+  assert.throws(
+    () => submit('  ', 'blank'),
+    (err: unknown) => err instanceof MockApiError && err.status === 400
+  );
+});
+
 test('deterministic grading awards XP once per distinct exercise and 0 XP on practice re-completion', () => {
   const { backend } = setupAuthenticatedBackend();
   const session = backend.createSession();
@@ -52,7 +87,7 @@ test('deterministic grading awards XP once per distinct exercise and 0 XP on pra
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'sub-1',
-    answer: { selected_option_id: 'a' },
+    answer: 'a',
   });
   assert.equal(res1.attempt.outcome, AttemptOutcome.CORRECT);
   assert.equal(res1.first_completion, true);
@@ -64,7 +99,7 @@ test('deterministic grading awards XP once per distinct exercise and 0 XP on pra
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'sub-2',
-    answer: { selected_option_id: 'a' },
+    answer: 'a',
   });
   assert.equal(res2.attempt.outcome, AttemptOutcome.CORRECT);
   assert.equal(res2.first_completion, false);
@@ -76,7 +111,7 @@ test('deterministic grading awards XP once per distinct exercise and 0 XP on pra
     session_id: session.id,
     exercise_id: 'ex-l1-lists-middle-slice',
     submission_key: 'sub-3',
-    answer: { slots: { slot_1: '1', slot_2: '4' } },
+    answer: '4',
   });
   assert.equal(res3.attempt.outcome, AttemptOutcome.CORRECT);
   assert.equal(res3.first_completion, true);
@@ -92,14 +127,14 @@ test('submission_key idempotency replays identical requests and returns 409 on p
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'same-key-1',
-    answer: { selected_option_id: 'a' },
+    answer: 'a',
   });
 
   const replay = backend.submitAttempt({
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'same-key-1',
-    answer: { selected_option_id: 'a' },
+    answer: 'a',
   });
 
   assert.equal(replay.attempt.id, first.attempt.id);
@@ -112,7 +147,7 @@ test('submission_key idempotency replays identical requests and returns 409 on p
         session_id: session.id,
         exercise_id: 'ex-l1-loops-boundary',
         submission_key: 'same-key-1',
-        answer: { selected_option_id: 'b' },
+        answer: 'b',
       }),
     (err: unknown) => err instanceof MockApiError && err.status === 409
   );
@@ -192,7 +227,7 @@ test('Rule R3 unlocks a hint after 3 consecutive incorrect attempts and resets c
       session_id: session.id,
       exercise_id: exId,
       submission_key: `wrong-${i}`,
-      answer: { selected_option_id: 'b' },
+      answer: 'b',
     });
     advanceTime(1300);
     const polled = backend.getTelemetryEvent(res.event.id);
@@ -206,7 +241,7 @@ test('Rule R3 unlocks a hint after 3 consecutive incorrect attempts and resets c
     session_id: session.id,
     exercise_id: exId,
     submission_key: 'wrong-3',
-    answer: { selected_option_id: 'b' },
+    answer: 'b',
   });
   advanceTime(1300);
   const thirdPolled = backend.getTelemetryEvent(third.event.id);
@@ -226,9 +261,9 @@ test('Rule R4 raises target difficulty after 3 clean first-attempt completions a
   const session = backend.createSession();
 
   const level1Solutions = [
-    { id: 'ex-l1-loops-boundary', answer: { selected_option_id: 'a' } },
-    { id: 'ex-l1-lists-middle-slice', answer: { slots: { slot_1: '1', slot_2: '4' } } },
-    { id: 'ex-l1-funcs-default-return', answer: { selected_option_id: 'b' } },
+    { id: 'ex-l1-loops-boundary', answer: 'a' },
+    { id: 'ex-l1-lists-middle-slice', answer: '4' },
+    { id: 'ex-l1-funcs-default-return', answer: 'b' },
   ];
 
   let lastPolled: ReturnType<typeof backend.getTelemetryEvent> | null = null;
@@ -257,7 +292,7 @@ test('Rule R4 raises target difficulty after 3 clean first-attempt completions a
       session_id: session.id,
       exercise_id: 'ex-l2-lists-aliasing',
       submission_key: `l2-err-cd-${i}`,
-      answer: { selected_option_id: 'a' },
+      answer: 'a',
     });
     advanceTime(1300);
     lastPolled = backend.getTelemetryEvent(res.event.id);
@@ -273,7 +308,7 @@ test('Rule R4 raises target difficulty after 3 clean first-attempt completions a
     session_id: session.id,
     exercise_id: 'ex-l2-lists-aliasing',
     submission_key: 'l2-err-after-cd',
-    answer: { selected_option_id: 'a' },
+    answer: 'a',
   });
   advanceTime(1300);
   const seventhPolled = backend.getTelemetryEvent(seventh.event.id);
@@ -293,21 +328,21 @@ test('closeSession finalizes all remaining pending events and returns complete a
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'rapid-1',
-    answer: { selected_option_id: 'b' }, // incorrect #1
+    answer: 'b', // incorrect #1
   });
   advanceTime(100);
   const a2 = backend.submitAttempt({
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'rapid-2',
-    answer: { selected_option_id: 'b' }, // incorrect #2
+    answer: 'b', // incorrect #2
   });
   advanceTime(100);
   const a3 = backend.submitAttempt({
     session_id: session.id,
     exercise_id: 'ex-l1-loops-boundary',
     submission_key: 'rapid-3',
-    answer: { selected_option_id: 'b' }, // incorrect #3 -> should trigger R3
+    answer: 'b', // incorrect #3 -> should trigger R3
   });
   advanceTime(100);
   const h1 = backend.createTelemetryEvent({
@@ -322,7 +357,7 @@ test('closeSession finalizes all remaining pending events and returns complete a
     session_id: session.id,
     exercise_id: 'ex-l1-funcs-default-return',
     submission_key: 'rapid-4',
-    answer: { selected_option_id: 'b' }, // correct
+    answer: 'b', // correct
   });
 
   // Verify events are still PENDING before closeSession (only 400ms total elapsed)

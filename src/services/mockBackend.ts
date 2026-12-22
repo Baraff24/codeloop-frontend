@@ -11,7 +11,6 @@ import {
   SessionStatus,
   type AdaptationDecision,
   type ApiErrorPayload,
-  type AttemptAnswer,
   type AuthResponse,
   type AuthoritativeDecisionRecord,
   type ClosedSessionResponse,
@@ -19,7 +18,6 @@ import {
   type Exercise,
   type ExerciseOption,
   type ExerciseQueryParams,
-  type ExerciseSlot,
   type Hint,
   type LatencyModeKey,
   type LearningEventDetail,
@@ -68,7 +66,7 @@ interface CodeQuizAnswerSpec {
 }
 
 interface GuidedCompletionAnswerSpec {
-  accepted_slots: Record<string, string[]>;
+  accepted_answers: string[];
   correct_feedback: string;
   incorrect_feedback: string;
 }
@@ -88,14 +86,12 @@ interface SeededExerciseBase {
 interface CodeQuizSeededExercise extends SeededExerciseBase {
   kind: typeof ExerciseKind.CODE_QUIZ;
   options: ExerciseOption[];
-  slots: null;
   answer_spec: CodeQuizAnswerSpec;
 }
 
 interface GuidedCompletionSeededExercise extends SeededExerciseBase {
   kind: typeof ExerciseKind.GUIDED_COMPLETION;
   options: null;
-  slots: ExerciseSlot[];
   answer_spec: GuidedCompletionAnswerSpec;
 }
 
@@ -156,7 +152,7 @@ export interface MockBackend {
   getExercise: (id: string) => Exercise;
   createSession: () => Session;
   closeSession: (sessionId: string) => ClosedSessionResponse;
-  submitAttempt: (payload: SubmitAttemptRequest) => SubmitAttemptResponse;
+  submitAttempt: (payload: SubmitAttemptRequest<string>) => SubmitAttemptResponse;
   createTelemetryEvent: (payload: CreateTelemetryEventRequest) => LearningEventSummary;
   getTelemetryEvent: (eventId: string) => LearningEventDetail;
   setLatencyMode: (mode: LatencyModeKey) => LatencyModeKey;
@@ -172,8 +168,8 @@ function makeId(prefix = 'id'): string {
   return `${prefix}-${ts}-${uuidCounter.toString(16)}-${rand}`;
 }
 
-function normalizeSlotValue(val: unknown): string {
-  return String(val ?? '')
+function normalizeAnswer(val: string): string {
+  return val
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/\s*\(\s*/g, '(')
@@ -225,7 +221,6 @@ const SEEDED_EXERCISES: SeededExercise[] = [
       { id: 'c', label: '0 1 2 3' },
       { id: 'd', label: '1 2' },
     ],
-    slots: null,
     base_xp: 50,
     is_active: true,
     answer_spec: {
@@ -266,25 +261,18 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     kind: ExerciseKind.GUIDED_COMPLETION,
     difficulty: 1,
     prompt:
-      'Complete the slice indices so `middle` evaluates to `[20, 30, 40]` from `scores`.',
+      'Complete the stop index so `middle` evaluates to `[20, 30, 40]` from `scores`.',
     code_snippet:
-      'scores = [10, 20, 30, 40, 50]\nmiddle = scores[{{slot_1}}:{{slot_2}}]',
+      'scores = [10, 20, 30, 40, 50]\nmiddle = scores[1:___]',
     options: null,
-    slots: [
-      { id: 'slot_1', label: 'Start index', placeholder: 'e.g. 1' },
-      { id: 'slot_2', label: 'Stop index', placeholder: 'e.g. 4' },
-    ],
     base_xp: 50,
     is_active: true,
     answer_spec: {
-      accepted_slots: {
-        slot_1: ['1', '-4'],
-        slot_2: ['4', '-1'],
-      },
+      accepted_answers: ['4', '-1'],
       correct_feedback:
-        'Correct. Index `1` selects `20`, and stop index `4` (or `-1`) stops right before `50`, returning `[20, 30, 40]`.',
+        'Correct. The slice starts at index `1` (`20`), and stop index `4` (or `-1`) stops right before `50`, returning `[20, 30, 40]`.',
       incorrect_feedback:
-        'Verify your slice bounds: `scores[0]` is `10`, `scores[1]` is `20`, and the stop index in `scores[start:stop]` is exclusive.',
+        'Verify your stop index: the slice already starts at `scores[1]` (`20`), and the stop index in `scores[start:stop]` is exclusive.',
     },
     hints: [
       {
@@ -303,7 +291,7 @@ const SEEDED_EXERCISES: SeededExercise[] = [
         id: 'hint-l1-lists-3',
         order: 3,
         content:
-          'Use `1` for `slot_1` and `4` (or `-1`) for `slot_2` so the slice covers indices `1`, `2`, and `3`.',
+          'Use `4` (or `-1`) as the stop index so the slice covers indices `1`, `2`, and `3`.',
       },
     ],
   },
@@ -322,7 +310,6 @@ const SEEDED_EXERCISES: SeededExercise[] = [
       { id: 'c', label: '"" (empty string)' },
       { id: 'd', label: 'NameError' },
     ],
-    slots: null,
     base_xp: 50,
     is_active: true,
     answer_spec: {
@@ -359,32 +346,25 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     kind: ExerciseKind.GUIDED_COMPLETION,
     difficulty: 2,
     prompt:
-      'Fill in the iterable and condition so `total` sums only the even integers in `nums`.',
+      'Fill in the condition so `total` sums only the even integers in `nums`.',
     code_snippet:
-      'def sum_evens(nums):\n    total = 0\n    for n in {{slot_1}}:\n        if {{slot_2}}:\n            total += n\n    return total',
+      'def sum_evens(nums):\n    total = 0\n    for n in nums:\n        if ___:\n            total += n\n    return total',
     options: null,
-    slots: [
-      { id: 'slot_1', label: 'Iterable expression', placeholder: 'e.g. nums' },
-      { id: 'slot_2', label: 'Even check condition', placeholder: 'e.g. n % 2 == 0' },
-    ],
     base_xp: 75,
     is_active: true,
     answer_spec: {
-      accepted_slots: {
-        slot_1: ['nums'],
-        slot_2: ['n % 2 == 0', '0 == n % 2', 'not n % 2', 'not(n % 2)'],
-      },
+      accepted_answers: ['n % 2 == 0', '0 == n % 2', 'n % 2 != 1', 'not n % 2', 'not(n % 2)'],
       correct_feedback:
-        'Correct. Iterating directly over `nums` and filtering with `n % 2 == 0` accumulates every even integer cleanly.',
+        'Correct. Filtering with `n % 2 == 0` accumulates every even integer cleanly.',
       incorrect_feedback:
-        'Check both slots: iterate directly over the parameter `nums`, and test divisibility by `2` using the modulo operator `%`.',
+        'Check the condition: test whether `n` is divisible by `2` using the modulo operator `%`.',
     },
     hints: [
       {
         id: 'hint-l2-loops-1',
         order: 1,
         content:
-          'Because `n` is added directly via `total += n`, the `for` loop should iterate directly over the elements of `nums`.',
+          'Only some values of `n` should reach `total += n`, so the condition must be true exactly when `n` is even.',
       },
       {
         id: 'hint-l2-loops-2',
@@ -396,7 +376,7 @@ const SEEDED_EXERCISES: SeededExercise[] = [
         id: 'hint-l2-loops-3',
         order: 3,
         content:
-          'Set `slot_1` to `nums` and `slot_2` to `n % 2 == 0`.',
+          'Use `n % 2 == 0` as the condition.',
       },
     ],
   },
@@ -415,7 +395,6 @@ const SEEDED_EXERCISES: SeededExercise[] = [
       { id: 'c', label: '3 3' },
       { id: 'd', label: '4 3' },
     ],
-    slots: null,
     base_xp: 75,
     is_active: true,
     answer_spec: {
@@ -456,25 +435,18 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     kind: ExerciseKind.GUIDED_COMPLETION,
     difficulty: 2,
     prompt:
-      'Complete the base case condition and recursive slice so `count_items(lst)` returns the number of elements in `lst`.',
+      'Complete the recursive slice so `count_items(lst)` returns the number of elements in `lst`.',
     code_snippet:
-      'def count_items(lst):\n    if {{slot_1}}:\n        return 0\n    return 1 + count_items({{slot_2}})',
+      'def count_items(lst):\n    if not lst:\n        return 0\n    return 1 + count_items(___)',
     options: null,
-    slots: [
-      { id: 'slot_1', label: 'Base case condition', placeholder: 'e.g. len(lst) == 0' },
-      { id: 'slot_2', label: 'Smaller sub-list', placeholder: 'e.g. lst[1:]' },
-    ],
     base_xp: 75,
     is_active: true,
     answer_spec: {
-      accepted_slots: {
-        slot_1: ['not lst', 'len(lst) == 0', '0 == len(lst)', 'lst == []', '[] == lst'],
-        slot_2: ['lst[1:]', 'lst[:-1]'],
-      },
+      accepted_answers: ['lst[1:]', 'lst[:-1]'],
       correct_feedback:
         'Correct. Returning `0` on an empty list stops the recursion, and passing `lst[1:]` reduces the list size by 1 on every call.',
       incorrect_feedback:
-        'Check that the base case detects an empty list (such as `not lst` or `len(lst) == 0`) and that the recursive call passes a slice with one fewer element (such as `lst[1:]`).',
+        'Check that the recursive call passes a slice with exactly one fewer element than `lst`.',
     },
     hints: [
       {
@@ -493,7 +465,7 @@ const SEEDED_EXERCISES: SeededExercise[] = [
         id: 'hint-l2-funcs-3',
         order: 3,
         content:
-          'Use `not lst` (or `len(lst) == 0`) in `slot_1` and `lst[1:]` in `slot_2`.',
+          'Pass `lst[1:]`, which holds every element except the first.',
       },
     ],
   },
@@ -513,7 +485,6 @@ const SEEDED_EXERCISES: SeededExercise[] = [
       { id: 'c', label: '[10, 8, 6, 4]' },
       { id: 'd', label: '[7, 4]' },
     ],
-    slots: null,
     base_xp: 100,
     is_active: true,
     answer_spec: {
@@ -554,25 +525,18 @@ const SEEDED_EXERCISES: SeededExercise[] = [
     kind: ExerciseKind.GUIDED_COMPLETION,
     difficulty: 3,
     prompt:
-      'Avoid the shared mutable default pitfall so each call without a `bucket` argument starts with a fresh list.',
+      'Fill in the default value so each call without a `bucket` argument starts with a fresh list.',
     code_snippet:
-      'def add_item(item, bucket={{slot_1}}):\n    if bucket is None:\n        bucket = {{slot_2}}\n    bucket.append(item)\n    return bucket',
+      'def add_item(item, bucket=___):\n    if bucket is None:\n        bucket = []\n    bucket.append(item)\n    return bucket',
     options: null,
-    slots: [
-      { id: 'slot_1', label: 'Default parameter value', placeholder: 'e.g. None' },
-      { id: 'slot_2', label: 'Fresh list initialization', placeholder: 'e.g. []' },
-    ],
     base_xp: 100,
     is_active: true,
     answer_spec: {
-      accepted_slots: {
-        slot_1: ['None'],
-        slot_2: ['[]', 'list()'],
-      },
+      accepted_answers: ['None'],
       correct_feedback:
-        'Correct. Using `None` as the sentinel default and creating `[]` inside the function body guarantees a fresh list per call.',
+        'Correct. Using `None` as the sentinel default lets the function body create a fresh `[]` on each call.',
       incorrect_feedback:
-        'Use `None` as the default value in the function signature (`slot_1`) and assign a new empty list `[]` inside the `if bucket is None:` branch (`slot_2`).',
+        'The default must be a value that makes the `if bucket is None:` branch run when no `bucket` is passed.',
     },
     hints: [
       {
@@ -591,7 +555,7 @@ const SEEDED_EXERCISES: SeededExercise[] = [
         id: 'hint-l3-lists-3',
         order: 3,
         content:
-          'Set `slot_1` to `None` and `slot_2` to `[]` (or `list()`).',
+          'Use `None` as the default value.',
       },
     ],
   },
@@ -610,7 +574,6 @@ const SEEDED_EXERCISES: SeededExercise[] = [
       { id: 'c', label: 'bca' },
       { id: 'd', label: 'cab' },
     ],
-    slots: null,
     base_xp: 100,
     is_active: true,
     answer_spec: {
@@ -653,10 +616,9 @@ function toPublicExercise(ex: SeededExercise): Exercise {
     topic: ex.topic,
     kind: ex.kind,
     difficulty: ex.difficulty,
-    prompt: ex.prompt,
-    code_snippet: ex.code_snippet,
-    options: ex.options ? ex.options.map((opt) => ({ ...opt })) : null,
-    slots: ex.slots ? ex.slots.map((slot) => ({ ...slot })) : null,
+    // Same shape as Django: the code travels inside the prompt.
+    prompt: `${ex.prompt}\n\n${ex.code_snippet}`,
+    options: ex.options ? ex.options.map((opt) => ({ ...opt })) : [],
     base_xp: ex.base_xp,
     is_active: ex.is_active,
   };
@@ -664,18 +626,19 @@ function toPublicExercise(ex: SeededExercise): Exercise {
 
 function evaluateAnswer(
   exercise: SeededExercise,
-  answer: AttemptAnswer
+  answer: string
 ): { outcome: AttemptOutcome; feedback: string } {
+  if (!answer.trim()) {
+    throw new MockApiError(400, exercise.kind === ExerciseKind.CODE_QUIZ
+      ? 'Please select an option before submitting.'
+      : 'Please fill in the blank before submitting.');
+  }
+
   if (exercise.kind === ExerciseKind.CODE_QUIZ) {
-    const selectedId =
-      answer && 'selected_option_id' in answer ? answer.selected_option_id : undefined;
-    if (!selectedId) {
-      throw new MockApiError(400, 'Please select an option before submitting.');
-    }
-    const isCorrect = selectedId === exercise.answer_spec.correct_option_id;
+    const isCorrect = answer === exercise.answer_spec.correct_option_id;
     const feedback = isCorrect
       ? exercise.answer_spec.correct_feedback
-      : exercise.answer_spec.incorrect_feedback[selectedId] ||
+      : exercise.answer_spec.incorrect_feedback[answer] ||
         'Not quite. Re-read the code snippet line by line and try again.';
     return {
       outcome: isCorrect ? AttemptOutcome.CORRECT : AttemptOutcome.INCORRECT,
@@ -684,38 +647,13 @@ function evaluateAnswer(
   }
 
   if (exercise.kind === ExerciseKind.GUIDED_COMPLETION) {
-    const submittedSlots = answer && 'slots' in answer ? answer.slots : {};
-    const accepted = exercise.answer_spec.accepted_slots;
-    const slotIds = Object.keys(accepted);
-
-    for (const slotId of slotIds) {
-      if (!String(submittedSlots[slotId] ?? '').trim()) {
-        throw new MockApiError(400, 'Please fill in all code completion slots before submitting.');
-      }
-    }
-
-    const mismatchedSlots: string[] = [];
-    for (const slotId of slotIds) {
-      const normalized = normalizeSlotValue(submittedSlots[slotId]);
-      const allowed = accepted[slotId].map(normalizeSlotValue);
-      if (!allowed.includes(normalized)) {
-        mismatchedSlots.push(slotId);
-      }
-    }
-
-    if (mismatchedSlots.length === 0) {
-      return {
-        outcome: AttemptOutcome.CORRECT,
-        feedback: exercise.answer_spec.correct_feedback,
-      };
-    }
-
-    const slotLabels = mismatchedSlots
-      .map((id) => exercise.slots.find((s) => s.id === id)?.label || id)
-      .join(', ');
+    const accepted = exercise.answer_spec.accepted_answers.map(normalizeAnswer);
+    const isCorrect = accepted.includes(normalizeAnswer(answer));
     return {
-      outcome: AttemptOutcome.INCORRECT,
-      feedback: `${exercise.answer_spec.incorrect_feedback} (Check: ${slotLabels}.)`,
+      outcome: isCorrect ? AttemptOutcome.CORRECT : AttemptOutcome.INCORRECT,
+      feedback: isCorrect
+        ? exercise.answer_spec.correct_feedback
+        : exercise.answer_spec.incorrect_feedback,
     };
   }
 
@@ -1260,7 +1198,7 @@ export function createMockBackend(options: CreateMockBackendOptions = {}): MockB
       exercise_id,
       submission_key,
       answer,
-    }: SubmitAttemptRequest): SubmitAttemptResponse {
+    }: SubmitAttemptRequest<string>): SubmitAttemptResponse {
       requireAuth();
       if (!submission_key) {
         throw new MockApiError(400, 'A unique submission_key is required.');

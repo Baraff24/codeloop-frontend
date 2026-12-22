@@ -391,13 +391,13 @@ export async function submitAttempt({
   answer,
   ...ids
 }: SubmitAttemptRequest<AttemptAnswer | string>): Promise<SubmitAttemptResponse> {
-  if (USE_MOCK && typeof answer !== 'string') {
-    return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer }), 160);
-  }
   if (typeof answer !== 'string' && 'slots' in answer) {
     throw new ApiError(400, 'Enter the answer as Python text.');
   }
   const value = typeof answer === 'string' ? answer : answer.selected_option_id;
+  if (USE_MOCK) {
+    return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer: value }), 160);
+  }
   const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer: value });
   return {
     attempt: data,
