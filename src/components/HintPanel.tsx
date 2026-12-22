@@ -39,7 +39,7 @@ export default function HintPanel({
     : pollStatus === 'failed' ? 'We could not check for a hint. You can keep going.' : null;
 
   return (
-    <div ref={region} tabIndex={-1} aria-label="Hints" role="group" className="space-y-3 empty:hidden focus:outline-none">
+    <div ref={region} tabIndex={-1} aria-label="Hints" role="group" className="space-y-3 empty:my-0 focus:outline-none">
       {releasedHints.map((hint) => (
         <article key={hint.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950 break-words">
           <h2 className="font-semibold">Hint {hint.order}</h2>

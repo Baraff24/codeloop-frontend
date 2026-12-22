@@ -61,17 +61,52 @@ test('actions come back quickly when hint decisions are stuck', async ({ page })
   await expect(page.getByText('Checking if a hint can help…')).toBeVisible();
 });
 
-test('a hint of a skipped exercise is still there after coming back', async ({ page }) => {
+test('a hint still appears when an answer is sent before it is processed', async ({ page }) => {
   await openExercise(page, /Loop Boundary Check/);
+  const controls = page.getByRole('button', { name: 'Mock Demo Controls', exact: true });
+  await controls.click();
+  await page.getByRole('button', { name: 'Outage >16s' }).click();
+  await page.getByRole('button', { name: 'Collapse Mock Demo Controls' }).click();
+
+  await page.getByRole('radio', { name: '1 2 3 4' }).check();
+  const check = page.getByRole('button', { name: 'Check answer' });
   await page.getByRole('button', { name: 'Get a hint' }).click();
+  await expect(check).toBeDisabled();
+  await expect(check).toBeEnabled({ timeout: 6000 });
+  await check.click();
+  await expect(page.getByRole('region', { name: 'Feedback' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hint 1' })).toBeHidden();
+
+  // Leaving the outage releases both stuck events; only the newer one is being polled.
+  await controls.click();
+  await page.getByRole('button', { name: 'Normal 1.2s' }).click();
+  await expect(page.getByRole('heading', { name: 'Hint 1' })).toBeVisible();
+});
+
+test('skipping keeps each hint on its own exercise', async ({ page }) => {
+  await openExercise(page, /Loop Boundary Check/);
+  const hints = page.getByRole('article');
+  const title = page.getByRole('heading', { level: 1 });
+  await page.getByRole('button', { name: 'Get a hint' }).click();
+  await expect(hints).toContainText('includes start');
+
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(title).toHaveText('Extract Middle Slice');
+  await expect(title).toBeFocused();
+  await page.getByRole('button', { name: 'Get a hint' }).click();
+  await expect(hints).toContainText('list indices');
+  await expect(hints).toHaveCount(1);
+
+  // After a remount the hint can only come from the history read, so seeing it means the read is done.
   await page.getByRole('button', { name: 'Dashboard' }).click();
   await page.getByRole('button', { name: /Extract Middle Slice/ }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Extract Middle Slice');
-  await expect(page.getByRole('heading', { name: 'Hint 1' })).toBeHidden();
+  await expect(hints).toContainText('list indices');
+  await expect(hints).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Dashboard' }).click();
   await page.getByRole('button', { name: /Loop Boundary Check/ }).click();
-  await expect(page.getByRole('heading', { name: 'Hint 1' })).toBeVisible();
+  await expect(hints).toContainText('includes start');
+  await expect(hints).toHaveCount(1);
 });
 
 test('the exercise page does not overflow a 360px screen', async ({ page }) => {

@@ -246,10 +246,15 @@ function PracticeApp({ startDemo }: { startDemo: boolean }) {
         : [...previous.completed_exercise_ids, exerciseId],
     }));
     if (!USE_MOCK) {
+      // A late answer must not land after a sign-out or in another sign-in.
+      const run = authLoad.current;
       try {
-        setProgress(await getProgress());
+        const latest = await getProgress();
+        if (run === authLoad.current) setProgress(latest);
       } catch {
-        setActionError('Your completion was saved. The XP total could not be refreshed yet.');
+        if (run === authLoad.current) {
+          setActionError('Your completion was saved. The XP total could not be refreshed yet.');
+        }
       }
     }
   }, []);

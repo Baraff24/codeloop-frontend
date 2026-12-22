@@ -172,7 +172,6 @@ export default function SessionWorkspace({
 
   const waitForDecision = (eventId: string) => {
     if (USE_MOCK) demoEvents.set(eventId, { scope: `${sessionId}/${exerciseId}`, seen: false });
-    restoredExercise.current = exerciseId ?? null;
     setHold({});
     startPolling(eventId);
   };
@@ -235,7 +234,8 @@ export default function SessionWorkspace({
       if (response.attempt.outcome === AttemptOutcome.CORRECT
         && (response.first_completion || !completedIds.has(currentExercise.id))
       ) {
-        await onProgressUpdate(currentExercise.id, response.total_xp);
+        // Not awaited: refreshing the progress must not keep the actions locked.
+        void onProgressUpdate(currentExercise.id, response.total_xp);
       }
     } catch (error) {
       setIsConflictError(error instanceof ApiError && error.status === 409 && /submission key/i.test(error.message));
