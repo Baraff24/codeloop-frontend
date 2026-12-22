@@ -350,6 +350,21 @@ test('a failed new answer does not keep the previous verdict', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Check answer' })).toBeFocused();
 });
 
+test('continuing a session that ended elsewhere drops it and offers a new one', async ({ page }) => {
+  const stub: Stub = {
+    calls: [],
+    sessions: [session('open', 'ACTIVE')],
+    next: [409, { detail: 'The session is closed.' }],
+  };
+  await stubApi(page, stub);
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Continue practising' }).click();
+  await expect(page.getByRole('alert')).toContainText('That session was closed');
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByRole('button', { name: 'Start practising' })).toBeVisible();
+  expect(stub.calls).not.toContain('POST /learning/sessions/');
+});
+
 test('a refreshed history hands focus to the recap heading', async ({ page }) => {
   const stub: Stub = { calls: [], eventsFail: true };
   await stubApi(page, stub);
