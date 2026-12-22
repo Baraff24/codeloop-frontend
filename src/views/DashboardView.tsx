@@ -20,6 +20,7 @@ import {
   getDifficultyBadgeClasses,
   getExerciseKindMeta,
 } from '../utils/badgeStyles.ts';
+import { splitPrompt, topicLabel } from '../utils/exerciseText.ts';
 
 const DIFFICULTIES = [
   { value: '', label: 'All Levels' },
@@ -182,7 +183,7 @@ export default function DashboardView({
                   <option value="">All Topics</option>
                   {topics.map((topic) => (
                     <option key={topic} value={topic}>
-                      {topic}
+                      {topicLabel(topic)}
                     </option>
                   ))}
                 </select>
@@ -257,7 +258,7 @@ export default function DashboardView({
                       <div className="flex items-start justify-between gap-2">
                         <div className="space-y-1 min-w-0">
                           <p className="text-[11px] font-medium text-slate-500 truncate">
-                            {exercise.topic}
+                            {topicLabel(exercise.topic)}
                           </p>
                           <h3 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700 transition-colors">
                             {exercise.title}
@@ -287,7 +288,7 @@ export default function DashboardView({
                       </div>
 
                       <p className="text-xs leading-relaxed text-slate-600 line-clamp-2">
-                        {exercise.prompt.replace(/`/g, '')}
+                        {splitPrompt(exercise.prompt).instruction.replace(/`/g, '')}
                       </p>
                     </div>
 

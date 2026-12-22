@@ -100,12 +100,6 @@ export interface ExerciseOption {
   label: string;
 }
 
-export interface ExerciseSlot {
-  id: string;
-  label: string;
-  placeholder: string;
-}
-
 export interface Exercise {
   id: string;
   title: string;
@@ -113,9 +107,7 @@ export interface Exercise {
   kind: ExerciseKind;
   difficulty: number;
   prompt: string;
-  code_snippet?: string;
   options: ExerciseOption[] | null;
-  slots?: ExerciseSlot[] | null;
   base_xp: number;
   is_active?: boolean;
 }
@@ -132,11 +124,6 @@ export interface Hint {
 }
 
 export interface ReleasedHint extends Hint {
-  rule_code: RuleCode;
-  reason: string;
-}
-
-export interface AdaptationNotice {
   rule_code: RuleCode;
   reason: string;
 }
@@ -196,11 +183,7 @@ export interface ClosedSessionResponse extends Session {
   decisions: AuthoritativeDecisionRecord[];
 }
 
-export type AttemptAnswer =
-  | { selected_option_id: string }
-  | { slots: Record<string, string> };
-
-export interface SubmitAttemptRequest<T = AttemptAnswer> {
+export interface SubmitAttemptRequest<T = string> {
   session_id: string;
   exercise_id: string;
   submission_key: string;

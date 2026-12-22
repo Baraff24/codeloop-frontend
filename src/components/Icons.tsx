@@ -113,15 +113,6 @@ export const Hash = createIcon(
   </>
 );
 
-export const HelpCircle = createIcon(
-  'HelpCircle',
-  <>
-    <circle cx="12" cy="12" r="10" />
-    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-    <path d="M12 17h.01" />
-  </>
-);
-
 export const Layers = createIcon(
   'Layers',
   <>
@@ -178,24 +169,6 @@ export const Play = createIcon(
   <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
 );
 
-export const RefreshCw = createIcon(
-  'RefreshCw',
-  <>
-    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-    <path d="M21 3v5h-5" />
-    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
-    <path d="M8 16H3v5" />
-  </>
-);
-
-export const Send = createIcon(
-  'Send',
-  <>
-    <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
-    <path d="m21.854 2.147-10.94 10.939" />
-  </>
-);
-
 export const SlidersHorizontal = createIcon(
   'SlidersHorizontal',
   <>
@@ -208,14 +181,6 @@ export const SlidersHorizontal = createIcon(
     <path d="M21 5h-7" />
     <path d="M8 10v4" />
     <path d="M8 12H3" />
-  </>
-);
-
-export const TrendingDown = createIcon(
-  'TrendingDown',
-  <>
-    <path d="M16 17h6v-6" />
-    <path d="m22 17-8.5-8.5-5 5L2 7" />
   </>
 );
 

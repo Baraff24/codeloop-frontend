@@ -1,10 +1,10 @@
 import { defaultMockBackend, MockApiError } from './mockBackend.ts';
+import { cleanTitle } from '../utils/exerciseText.ts';
 import {
   EventKind,
   SessionStatus,
   type ApiErrorPayload,
   type Attempt,
-  type AttemptAnswer,
   type AuthResponse,
   type ClosedSessionResponse,
   type CreateTelemetryEventRequest,
@@ -42,7 +42,7 @@ interface Page<T> {
   results: T[];
 }
 
-interface DjangoExercise extends Omit<Exercise, 'options' | 'code_snippet' | 'slots' | 'is_active'> {
+interface DjangoExercise extends Omit<Exercise, 'options' | 'is_active'> {
   options: { id: string; text: string }[];
 }
 
@@ -255,7 +255,11 @@ async function collectPages<T>(first: Page<T>, pathname: string, signal?: AbortS
 }
 
 function toExercise({ options, ...exercise }: DjangoExercise): Exercise {
-  return { ...exercise, options: options.map(({ id, text }) => ({ id, label: text })) };
+  return {
+    ...exercise,
+    title: cleanTitle(exercise.title),
+    options: options.map(({ id, text }) => ({ id, label: text })),
+  };
 }
 
 function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
@@ -390,15 +394,11 @@ export async function closeSession(sessionId: string): Promise<ClosedDjangoSessi
 export async function submitAttempt({
   answer,
   ...ids
-}: SubmitAttemptRequest<AttemptAnswer | string>): Promise<SubmitAttemptResponse> {
-  if (typeof answer !== 'string' && 'slots' in answer) {
-    throw new ApiError(400, 'Enter the answer as Python text.');
-  }
-  const value = typeof answer === 'string' ? answer : answer.selected_option_id;
+}: SubmitAttemptRequest): Promise<SubmitAttemptResponse> {
   if (USE_MOCK) {
-    return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer: value }), 160);
+    return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer }), 160);
   }
-  const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer: value });
+  const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer });
   return {
     attempt: data,
     first_completion: data.first_completion,

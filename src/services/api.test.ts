@@ -15,7 +15,7 @@ const payload = {
   session_id: 'learning-session',
   exercise_id: 'quiz',
   submission_key: 'original-key',
-  answer: { selected_option_id: 'b' },
+  answer: 'b',
 };
 
 test('retries concurrent expired requests after one refresh and preserves the submission body', async (t) => {

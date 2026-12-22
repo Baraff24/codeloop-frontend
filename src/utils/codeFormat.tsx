@@ -107,7 +107,7 @@ export function highlightPythonLine(line: string): React.ReactNode {
     const token = match[0];
     let cls = 'text-zinc-100';
     if (token.startsWith('#')) {
-      cls = 'text-zinc-500 italic';
+      cls = 'text-zinc-400 italic';
     } else if (
       token.startsWith('"') ||
       token.startsWith("'") ||
