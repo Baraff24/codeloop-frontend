@@ -87,7 +87,13 @@ export default function SessionWorkspace({
   const [recommendedNextExerciseId, setRecommendedNextExerciseId] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [hold, setHold] = useState<object | null>(null);
+  const alive = useRef(true);
   const announcedHints = useRef(new Set<string>());
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!hold) return;
@@ -137,7 +143,7 @@ export default function SessionWorkspace({
     }
   }, [exerciseId, onDifficultyUpdate, onSimulationTick, sessionId]);
 
-  const { pollStatus, startPolling, checkStatusNow, resetPolling } =
+  const { pollStatus, startPolling, checkStatusNow } =
     useEventPolling({
       activeSessionId: sessionId,
       currentExerciseId: exerciseId,
@@ -181,23 +187,6 @@ export default function SessionWorkspace({
     setSubmitError('');
     setCanRetrySubmission(false);
     setIsConflictError(false);
-  };
-
-  const changeExercise = (exercise: Exercise) => {
-    if (exercise.id === exerciseId) return;
-    resetPolling();
-    resetSubmission();
-    restoredExercise.current = null;
-    setAnswer('');
-    setHold(null);
-    setAttemptResult(null);
-    setHintError('');
-    setHintKey(generateUuid());
-    setDifficultyNotice(null);
-    setRecommendedNextExerciseId(null);
-    setWorkspaceMessage('');
-    setLiveAnnouncement('');
-    onExerciseChange(exercise);
   };
 
   const executeSubmission = async (key: string) => {
@@ -288,7 +277,7 @@ export default function SessionWorkspace({
   const handleAdvanceToNext = async () => {
     if (locked) return;
     if (USE_MOCK) {
-      if (mockNextExercise) changeExercise(mockNextExercise);
+      if (mockNextExercise) onExerciseChange(mockNextExercise);
       return;
     }
 
@@ -297,12 +286,14 @@ export default function SessionWorkspace({
     try {
       const recommendation = await getNextExercise(sessionId);
       onDifficultyUpdate(sessionId, recommendation.difficulty);
+      // The student has moved on with Back or Forward: this late answer must not pull them away.
+      if (!alive.current) return;
       if (!recommendation.exercise) {
         setWorkspaceMessage('There are no unfinished exercises at this level. Pick another from the dashboard or end the session.');
       } else if (recommendation.exercise.id === exerciseId) {
         setWorkspaceMessage('This is still the recommended exercise. Finish it or skip it to continue.');
       } else {
-        changeExercise(recommendation.exercise);
+        onExerciseChange(recommendation.exercise);
       }
     } catch (error) {
       setWorkspaceMessage(error instanceof Error ? error.message : 'Unable to load the next exercise.');
@@ -378,7 +369,7 @@ export default function SessionWorkspace({
               onSubmit={() => void executeSubmission(submissionKey)}
               onRequestHint={() => void handleRequestHint()}
               onNext={!USE_MOCK || mockNextExercise ? () => void handleAdvanceToNext() : null}
-              onSkip={skipTarget ? () => changeExercise(skipTarget) : null}
+              onSkip={skipTarget ? () => onExerciseChange(skipTarget) : null}
               isSolved={isSolved}
               isSubmitting={isSubmitting}
               isRequestingHint={isRequestingHint}

@@ -3,8 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 async function openExercise(page: Page, title: RegExp) {
   await page.goto('/login');
   await page.getByRole('button', { name: /Demo Student/ }).click();
-  await page.getByRole('button', { name: title }).click();
+  await row(page, title).click();
 }
+
+// The main dashboard button also carries a title ("Continue: …"), so rows are picked inside the list.
+const row = (page: Page, title: RegExp) => page.getByRole('listitem').getByRole('button', { name: title });
 
 test('demo student gets a hint after three wrong answers and earns XP', async ({ page }) => {
   await openExercise(page, /Loop Boundary Check/);
@@ -99,12 +102,12 @@ test('skipping keeps each hint on its own exercise', async ({ page }) => {
 
   // After a remount the hint can only come from the history read, so seeing it means the read is done.
   await page.getByRole('button', { name: 'Dashboard' }).click();
-  await page.getByRole('button', { name: /Extract Middle Slice/ }).click();
+  await row(page, /Extract Middle Slice/).click();
   await expect(hints).toContainText('list indices');
   await expect(hints).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Dashboard' }).click();
-  await page.getByRole('button', { name: /Loop Boundary Check/ }).click();
+  await row(page, /Loop Boundary Check/).click();
   await expect(hints).toContainText('includes start');
   await expect(hints).toHaveCount(1);
 });

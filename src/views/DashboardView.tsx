@@ -1,14 +1,5 @@
-import { useState } from 'react';
-import {
-  ArrowRight,
-  CheckCircle2,
-  Code2,
-  ListChecks,
-  Loader2,
-  LogOut,
-  Play,
-} from '../components/Icons.tsx';
-import ProgressSummary from '../components/ProgressSummary.tsx';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, ChevronDown, Code2, Loader2, LogOut, Play } from '../components/Icons.tsx';
 import type {
   Exercise,
   ProgressResponse,
@@ -16,18 +7,8 @@ import type {
   StudentProfile,
   User,
 } from '../types/index.ts';
-import {
-  getDifficultyBadgeClasses,
-  getExerciseKindMeta,
-} from '../utils/badgeStyles.ts';
-import { splitPrompt, topicLabel } from '../utils/exerciseText.ts';
-
-const DIFFICULTIES = [
-  { value: '', label: 'All Levels' },
-  { value: '1', label: 'Level 1' },
-  { value: '2', label: 'Level 2' },
-  { value: '3', label: 'Level 3' },
-];
+import { getExerciseKindLabel } from '../utils/badgeStyles.ts';
+import { topicLabel } from '../utils/exerciseText.ts';
 
 export interface DashboardViewProps {
   user: User | null;
@@ -35,6 +16,10 @@ export interface DashboardViewProps {
   progress: ProgressResponse;
   catalog: Exercise[];
   activeSession: Session | null;
+  /** Opened in this session and not solved yet. */
+  unfinished: Exercise | null;
+  /** Asked for by its address while no session was open. */
+  requested: Exercise | null;
   onStartSession: () => void;
   onOpenExercise: (exercise: Exercise) => void;
   onLogout: () => void;
@@ -48,6 +33,8 @@ export default function DashboardView({
   progress,
   catalog,
   activeSession,
+  unfinished,
+  requested,
   onStartSession,
   onOpenExercise,
   onLogout,
@@ -55,276 +42,159 @@ export default function DashboardView({
   isSigningOut,
 }: DashboardViewProps) {
   const [selectedTopic, setSelectedTopic] = useState('');
-  const [selectedDifficulty, setSelectedDifficulty] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+
   const topics = [...new Set(catalog.map((exercise) => exercise.topic))].sort();
-  const exercises = catalog.filter((exercise) =>
-    (!selectedTopic || exercise.topic === selectedTopic)
-    && (!selectedDifficulty || exercise.difficulty === Number(selectedDifficulty))
-  );
-  const completedSet = new Set(progress.completed_exercise_ids);
-  const targetDifficulty = activeSession?.current_difficulty ?? profile?.initial_difficulty;
+  const exercises = catalog.filter((exercise) => !selectedTopic || exercise.topic === selectedTopic);
+  const completed = new Set(progress.completed_exercise_ids);
+  const solvedIn = (list: Exercise[]) => list.filter(({ id }) => completed.has(id)).length;
+  const levels = [...new Set(exercises.map(({ difficulty }) => difficulty))].sort((a, b) => a - b);
+  // The real API gives no level outside a session: take the first one with something left to solve.
+  const currentLevel = activeSession?.current_difficulty
+    ?? profile?.initial_difficulty
+    ?? catalog.filter(({ id }) => !completed.has(id)).map(({ difficulty }) => difficulty).sort((a, b) => a - b)[0]
+    ?? levels.at(-1);
+  const primaryLabel = unfinished ? `Continue: ${unfinished.title}`
+    : requested ? `Start: ${requested.title}`
+      : activeSession || progress.total_xp > 0 ? 'Continue practising' : 'Start practising';
+  const busy = isStartingSession || isSigningOut;
 
   return (
     <div className="min-h-screen bg-app-canvas flex flex-col">
-      <header className="sticky top-0 z-30 h-14 bg-white/80 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="bg-indigo-600 text-white p-1.5 rounded-lg shadow-xs shrink-0">
-              <Code2 className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
-              CodeLoop
-            </span>
-          </div>
-
-          <nav
-            aria-label="Primary navigation"
-            className="hidden sm:flex items-center gap-6 text-sm font-medium text-slate-600"
+      <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-3xl mx-auto h-full px-4 sm:px-6 flex items-center gap-3">
+          <Code2 className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+          <span className="text-sm font-semibold tracking-tight text-slate-900">CodeLoop</span>
+          <span className="ml-auto hidden sm:inline text-xs font-mono text-slate-600 truncate">{user?.username}</span>
+          <button
+            type="button"
+            onClick={onLogout}
+            disabled={busy}
+            className="ml-auto sm:ml-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
           >
-            <span className="text-slate-900 whitespace-nowrap">Dashboard</span>
-            {activeSession && (
-              <button
-                type="button"
-                onClick={onStartSession}
-                disabled={isStartingSession || isSigningOut}
-                className="text-indigo-600 hover:text-indigo-700 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
-              >
-                Resume Active Session
-              </button>
-            )}
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-xs font-mono text-slate-600 whitespace-nowrap">
-              {user?.username}
-            </span>
-            <button
-              type="button"
-              onClick={onLogout}
-              disabled={isSigningOut || isStartingSession}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-            >
-              <LogOut className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>{isSigningOut ? 'Signing out…' : 'Sign out'}</span>
-            </button>
-          </div>
+            <LogOut className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+            <span>{isSigningOut ? 'Signing out…' : 'Sign out'}</span>
+          </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 space-y-8">
-        {/* Hero Band with subtle dot-grid framing + Primary Session CTA */}
-        <div className="rounded-2xl bg-dot-grid border border-slate-200/70 p-6 sm:p-7 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-1.5">
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900">
-                Practice Dashboard
-              </h1>
-              <p className="text-sm text-slate-600 max-w-xl">
-                Start an adaptive session or pick any exercise below to practice Python fundamentals at your own pace.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onStartSession()}
-              disabled={isStartingSession || isSigningOut || (!catalog.length && !activeSession)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 pb-24 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="rounded text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
-              {isStartingSession ? (
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Play className="w-4 h-4" aria-hidden="true" />
-              )}
-              <span>
-                {activeSession ? 'Resume Practice Session' : 'Start Practice Session'}
-              </span>
-            </button>
+              Your path
+            </h1>
+            <p className="text-sm text-slate-700">
+              {progress.total_xp} XP · {solvedIn(exercises)} of {exercises.length} solved
+              {selectedTopic && ` in ${topicLabel(selectedTopic)}`}
+              {currentLevel !== undefined && ` · Level ${currentLevel}`}
+            </p>
           </div>
-
-          {/* 3 Elevated Progress Summary Stat Cards */}
-          <ProgressSummary
-            totalXp={progress?.total_xp ?? 0}
-            completedCount={catalog.filter(({ id }) => completedSet.has(id)).length}
-            totalExercises={catalog.length}
-            targetDifficulty={targetDifficulty}
-          />
+          <button
+            type="button"
+            onClick={onStartSession}
+            disabled={busy || (!catalog.length && !activeSession)}
+            className="inline-flex min-w-0 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+          >
+            {isStartingSession
+              ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+              : <Play className="w-4 h-4 shrink-0" aria-hidden="true" />}
+            <span className="min-w-0 break-words">{primaryLabel}</span>
+          </button>
         </div>
 
-        {/* Exercise Catalogue Section */}
-        <section aria-labelledby="catalogue-heading" className="space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-baseline gap-2.5">
-              <h2
-                id="catalogue-heading"
-                className="text-base font-semibold tracking-tight text-slate-900"
-              >
-                Exercise Catalogue
-              </h2>
-              <span className="text-xs font-mono tabular-nums text-slate-500">
-                {exercises.length} {exercises.length === 1 ? 'exercise' : 'exercises'}
-              </span>
-            </div>
+        {topics.length > 1 && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="topic-filter" className="text-sm font-medium text-slate-700">Topic</label>
+            <select
+              id="topic-filter"
+              value={selectedTopic}
+              onChange={(event) => setSelectedTopic(event.target.value)}
+              className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+            >
+              <option value="">All topics</option>
+              {topics.map((topic) => <option key={topic} value={topic}>{topicLabel(topic)}</option>)}
+            </select>
+          </div>
+        )}
 
-            {/* Polished Topic Dropdown + Segmented Level Filter */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="topic-filter"
-                  className="text-xs font-medium text-slate-600 whitespace-nowrap"
+        {exercises.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center space-y-3">
+            <p className="text-sm font-medium text-slate-900">
+              {catalog.length ? 'No exercises match this topic' : 'No exercises are available yet'}
+            </p>
+            {catalog.length > 0 && (
+              <button type="button" className="text-sm font-medium text-indigo-700 underline" onClick={() => setSelectedTopic('')}>
+                Clear filter
+              </button>
+            )}
+          </div>
+        ) : levels.map((level) => {
+          const rows = exercises.filter(({ difficulty }) => difficulty === level);
+          const solved = solvedIn(rows);
+          const here = level === currentLevel;
+          return (
+            <details
+              key={level}
+              open={here || !levels.includes(currentLevel as number)}
+              className="group rounded-xl border border-slate-200 bg-white px-4"
+            >
+              <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer space-y-2 rounded py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h2 className="text-base font-semibold text-slate-900">Level {level}</h2>
+                  {here && (
+                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">You are here</span>
+                  )}
+                  <span className="ml-auto text-sm text-slate-600">{solved} of {rows.length} solved</span>
+                  <ChevronDown className="w-4 h-4 text-slate-500 group-open:rotate-180" aria-hidden="true" />
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={`Level ${level} exercises solved`}
+                  aria-valuemin={0}
+                  aria-valuemax={rows.length}
+                  aria-valuenow={solved}
+                  className="h-1.5 overflow-hidden rounded-full bg-slate-200"
                 >
-                  Topic
-                </label>
-                <select
-                  id="topic-filter"
-                  value={selectedTopic}
-                  onChange={(e) => setSelectedTopic(e.target.value)}
-                  className="rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-xs hover:border-slate-300 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
-                >
-                  <option value="">All Topics</option>
-                  {topics.map((topic) => (
-                    <option key={topic} value={topic}>
-                      {topicLabel(topic)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div
-                role="group"
-                aria-label="Filter by difficulty level"
-                className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/60"
-              >
-                {DIFFICULTIES.map((diff) => {
-                  const isActive = selectedDifficulty === diff.value;
+                  <div className="h-full bg-indigo-600" style={{ width: `${(solved / rows.length) * 100}%` }} />
+                </div>
+              </summary>
+              <ul className="divide-y divide-slate-200 border-t border-slate-200">
+                {rows.map((exercise) => {
+                  const isSolved = completed.has(exercise.id);
                   return (
-                    <button
-                      key={diff.value || 'all'}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => setSelectedDifficulty(diff.value)}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
-                        isActive
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {diff.label}
-                    </button>
+                    <li key={exercise.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenExercise(exercise)}
+                        disabled={busy}
+                        className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-slate-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-600"
+                      >
+                        {isSolved
+                          ? <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                          : <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-full border-2 border-slate-300" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-sm font-medium text-slate-900">{exercise.title}</span>
+                          <span className="block text-xs text-slate-600">
+                            {topicLabel(exercise.topic)} · {getExerciseKindLabel(exercise.kind)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs font-medium text-slate-600">
+                          {isSolved ? 'Solved' : `${exercise.base_xp} XP to earn`}
+                        </span>
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
-            </div>
-          </div>
-
-          {exercises.length === 0 ? (
-            <div className="rounded-xl border border-slate-200/80 bg-white p-10 shadow-xs text-center space-y-3">
-              <p className="text-sm font-medium text-slate-900">
-                {catalog.length ? 'No exercises match the selected filters' : 'No exercises are available yet'}
-              </p>
-              {catalog.length > 0 && (
-                <>
-                  <p className="text-xs text-slate-500">
-                    Reset the topic or difficulty filter to browse all available practice exercises.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTopic('');
-                      setSelectedDifficulty('');
-                    }}
-                    className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-                  >
-                    Clear filters
-                  </button>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {exercises.map((exercise) => {
-                const isCompleted = completedSet.has(exercise.id);
-                const kindMeta = getExerciseKindMeta(exercise.kind);
-                const KindIcon = kindMeta.isQuiz ? ListChecks : Code2;
-
-                return (
-                  <button
-                    key={exercise.id}
-                    type="button"
-                    onClick={() => onOpenExercise(exercise)}
-                    disabled={isStartingSession || isSigningOut}
-                    className="group text-left bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden flex flex-col justify-between hover:border-indigo-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-60"
-                  >
-                    <div className="p-5 space-y-3 w-full">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500 truncate">
-                            {topicLabel(exercise.topic)}
-                          </p>
-                          <h3 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700 transition-colors">
-                            {exercise.title}
-                          </h3>
-                        </div>
-                        <ArrowRight
-                          className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0 mt-1 transition-transform duration-200 group-hover:translate-x-0.5"
-                          aria-hidden="true"
-                        />
-                      </div>
-
-                      {/* Semantic Difficulty & Kind Pill Badges */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium font-mono tabular-nums whitespace-nowrap ${getDifficultyBadgeClasses(
-                            exercise.difficulty
-                          )}`}
-                        >
-                          Level {exercise.difficulty}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${kindMeta.classes}`}
-                        >
-                          <KindIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>{kindMeta.label}</span>
-                        </span>
-                      </div>
-
-                      <p className="text-xs leading-relaxed text-slate-600 line-clamp-2">
-                        {splitPrompt(exercise.prompt).instruction.replace(/`/g, '')}
-                      </p>
-                    </div>
-
-                    {/* Styled Footer Strip */}
-                    <div className="w-full px-5 py-3 bg-slate-50/75 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                      {isCompleted ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 whitespace-nowrap">
-                          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>Completed</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 whitespace-nowrap">
-                          <span
-                            aria-hidden="true"
-                            className="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0"
-                          />
-                          <span>Not started</span>
-                        </span>
-                      )}
-
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                          isCompleted
-                            ? 'border-slate-200 bg-white text-slate-500'
-                            : 'border-indigo-200/80 bg-indigo-50/80 text-indigo-700'
-                        }`}
-                      >
-                        {isCompleted ? 'Practice · 0 XP' : `+${exercise.base_xp} XP`}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
+              </ul>
+            </details>
+          );
+        })}
       </main>
     </div>
   );

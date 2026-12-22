@@ -379,6 +379,11 @@ export async function createSession(): Promise<Session> {
   return (await post<Session>('/learning/sessions/', {})).data;
 }
 
+/** Real API only: the demo keeps no session to read back. */
+export function getSession(sessionId: string): Promise<Session> {
+  return get<Session>(`/learning/sessions/${encodeURIComponent(sessionId)}/`);
+}
+
 export async function getNextExercise(sessionId: string): Promise<{ difficulty: number; exercise: Exercise | null }> {
   const result = await get<{ difficulty: number; exercise: DjangoExercise | null }>(
     `/learning/sessions/${encodeURIComponent(sessionId)}/next-exercise/`

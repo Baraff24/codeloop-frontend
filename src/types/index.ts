@@ -1,3 +1,5 @@
+import type { ExerciseResult } from '../utils/recap.ts';
+
 export const ExerciseKind = Object.freeze({
   CODE_QUIZ: 'CODE_QUIZ',
   GUIDED_COMPLETION: 'GUIDED_COMPLETION',
@@ -257,8 +259,8 @@ export interface SessionRecapData {
   session: Session | ClosedSessionResponse;
   initialDifficulty: number;
   finalDifficulty: number;
-  attemptsCount: number;
-  completedInSessionCount: number;
+  /** One entry per answer, from the server events or, in the demo, the recorded attempts. */
+  results: ExerciseResult[];
   sessionXpEarned: number | null;
   historyStatus?: string;
   decisions: SessionRecapDecisionItem[];
