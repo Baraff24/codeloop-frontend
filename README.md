@@ -16,24 +16,10 @@ Adaptive Python tutoring frontend built with React, Vite, and Tailwind CSS.
 
 Vite forwards `/api/v1/` to Django at `http://127.0.0.1:8000`. Set `CODELOOP_API_TARGET` in `.env.local` if Django listens on another address. The browser sends a short-lived access JWT in the `Authorization: Bearer` header. The refresh JWT stays in an HttpOnly cookie. The client renews the access token on reload or after an expired-token response. Login, refresh, and logout send a CSRF token.
 
-## Addresses
-
-`/app` is the dashboard, `/app/exercise/<id>` an exercise in the open session, and `/app/recap/<id>` the recap of a closed one. Back, Forward and refresh work, and signing in returns to the address you asked for. The offline demo keeps its state in memory, so a refresh signs it out. `/forgot-password` asks for a reset link and `/reset-password/<uid>/<token>`, the address in the mail, sets the new password; both need the real API. A production server must serve `index.html` for all these paths.
-
-## Test
-
-Install the browser once, then run the checks. CI runs the same commands.
-
-```bash
-npx playwright install chromium   # one time only
-npm run lint                      # type check
-npm test                          # unit tests
-npm run test:e2e                  # browser tests: demo on port 3100, stubbed real API on port 3101
-```
-
 ## Build and preview
 
 ```bash
+npm run lint
 npm run build
 npm run preview
 ```

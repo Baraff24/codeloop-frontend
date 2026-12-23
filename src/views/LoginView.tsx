@@ -128,13 +128,6 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   placeholder="Enter your password"
                   className="block w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
                 />
-                {USE_MOCK ? null : (
-                  <p className="text-right text-xs">
-                    <a href="/forgot-password" className="rounded font-semibold text-indigo-700 hover:text-indigo-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600">
-                      Forgot password?
-                    </a>
-                  </p>
-                )}
               </div>
 
               {error && (
