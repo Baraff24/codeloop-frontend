@@ -1,10 +1,10 @@
 import { defaultMockBackend, MockApiError } from './mockBackend.ts';
-import { cleanTitle } from '../utils/exerciseText.ts';
 import {
   EventKind,
   SessionStatus,
   type ApiErrorPayload,
   type Attempt,
+  type AttemptAnswer,
   type AuthResponse,
   type ClosedSessionResponse,
   type CreateTelemetryEventRequest,
@@ -42,7 +42,7 @@ interface Page<T> {
   results: T[];
 }
 
-interface DjangoExercise extends Omit<Exercise, 'options' | 'is_active'> {
+interface DjangoExercise extends Omit<Exercise, 'options' | 'code_snippet' | 'slots' | 'is_active'> {
   options: { id: string; text: string }[];
 }
 
@@ -57,14 +57,13 @@ interface ClosedDjangoSession extends Session {
 }
 
 export class ApiError extends Error {
-  status: number;
-  data: ApiErrorPayload | null;
-
-  constructor(status: number, message: string, data: ApiErrorPayload | null = null) {
+  constructor(
+    public status: number,
+    message: string,
+    public data: ApiErrorPayload | null = null
+  ) {
     super(message);
     this.name = 'ApiError';
-    this.status = status;
-    this.data = data;
   }
 }
 
@@ -255,11 +254,7 @@ async function collectPages<T>(first: Page<T>, pathname: string, signal?: AbortS
 }
 
 function toExercise({ options, ...exercise }: DjangoExercise): Exercise {
-  return {
-    ...exercise,
-    title: cleanTitle(exercise.title),
-    options: options.map(({ id, text }) => ({ id, label: text })),
-  };
+  return { ...exercise, options: options.map(({ id, text }) => ({ id, label: text })) };
 }
 
 function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
@@ -293,40 +288,6 @@ export async function register({ username, email, password, confirmPassword }: {
   });
 }
 
-// Public endpoints: no token and no refresh, since an expired token in the header is refused.
-export async function requestPasswordReset(email: string): Promise<void> {
-  await request('/auth/password-reset/', { method: 'POST', body: { email } });
-}
-
-export async function confirmPasswordReset({ uid, token, password1, password2 }: {
-  uid: string;
-  token: string;
-  password1: string;
-  password2: string;
-}): Promise<void> {
-  await request(`/auth/password-reset-confirm/${encodeURIComponent(uid)}/${encodeURIComponent(token)}/`, {
-    method: 'POST',
-    body: { uid, token, new_password1: password1, new_password2: password2 },
-  });
-}
-
-/** Sorts a failed reset request into the places the pages show it. */
-export function passwordResetProblem(error: unknown) {
-  const data = error instanceof ApiError && error.status === 400 ? error.data : null;
-  const text = (value: unknown) => Array.isArray(value) ? value.join(' ') : '';
-  const problem = {
-    invalidLink: Boolean(data?.token || data?.uid),
-    email: text(data?.email),
-    password1: text(data?.new_password1),
-    password2: text(data?.new_password2),
-    form: '',
-  };
-  if (!problem.invalidLink && !problem.email && !problem.password1 && !problem.password2) {
-    problem.form = error instanceof Error ? error.message : 'Something went wrong. Please retry.';
-  }
-  return problem;
-}
-
 export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
     return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);
@@ -344,41 +305,15 @@ export async function login(identifier: string, password: string): Promise<AuthR
   });
 }
 
-/** The 409 of a session that ended elsewhere, not the one of a reused idempotency key. */
-export function isSessionClosed(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409 && /session is closed/i.test(error.message);
-}
-
-/** A 401 means there was no sign-in left to end. */
 export async function logout(): Promise<void> {
   if (USE_MOCK) {
     await runMock(() => defaultMockBackend.logout(), 80);
     return;
   }
   await withCookieLock(async () => {
-    try {
-      await postWithCookie<void>('/auth/jwt/logout/');
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error;
-    }
+    await postWithCookie<void>('/auth/jwt/logout/');
     browserTokens = null;
     csrfToken = null;
-  });
-}
-
-/**
- * Ends whatever sign-in this browser holds, without holding up the page for long.
- * False when one may be left.
- */
-export function signOutQuietly(waitMs = 2_000): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, waitMs, false);
-    void logout()
-      .then(() => true, () => false)
-      .then((signedOut) => {
-        clearTimeout(timer);
-        resolve(signedOut);
-      });
   });
 }
 
@@ -439,11 +374,6 @@ export async function createSession(): Promise<Session> {
   return (await post<Session>('/learning/sessions/', {})).data;
 }
 
-/** Real API only: the demo keeps no session to read back. */
-export function getSession(sessionId: string): Promise<Session> {
-  return get<Session>(`/learning/sessions/${encodeURIComponent(sessionId)}/`);
-}
-
 export async function getNextExercise(sessionId: string): Promise<{ difficulty: number; exercise: Exercise | null }> {
   const result = await get<{ difficulty: number; exercise: DjangoExercise | null }>(
     `/learning/sessions/${encodeURIComponent(sessionId)}/next-exercise/`
@@ -459,11 +389,15 @@ export async function closeSession(sessionId: string): Promise<ClosedDjangoSessi
 export async function submitAttempt({
   answer,
   ...ids
-}: SubmitAttemptRequest): Promise<SubmitAttemptResponse> {
-  if (USE_MOCK) {
+}: SubmitAttemptRequest<AttemptAnswer | string>): Promise<SubmitAttemptResponse> {
+  if (USE_MOCK && typeof answer !== 'string') {
     return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer }), 160);
   }
-  const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer });
+  if (typeof answer !== 'string' && 'slots' in answer) {
+    throw new ApiError(400, 'Enter the answer as Python text.');
+  }
+  const value = typeof answer === 'string' ? answer : answer.selected_option_id;
+  const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer: value });
   return {
     attempt: data,
     first_completion: data.first_completion,
