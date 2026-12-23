@@ -1,17 +1,8 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  Award,
-  CheckCircle2,
-  Clock,
-  Code2,
-  GitBranch,
-  Hash,
-  Play,
-  TrendingUp,
-} from '../components/Icons.tsx';
+import { useEffect, useRef } from 'react';
+import { Code2 } from '../components/Icons.tsx';
 import {
   AdaptationAction,
+  type Exercise,
   type RuleCode,
   type SessionDecisionEntry,
   type SessionRecapData,
@@ -21,6 +12,9 @@ import {
   formatEvidenceValue,
 } from '../utils/badgeStyles.ts';
 import { formatDuration, formatTime } from '../utils/codeFormat.tsx';
+import { recapLists } from '../utils/recap.ts';
+
+const SECONDARY = 'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600';
 
 const ACTION_LABELS: Record<AdaptationAction, string> = {
   [AdaptationAction.SHOW_HINT]: 'Show Hint',
@@ -68,8 +62,11 @@ function getRuleTheme(ruleCode: RuleCode | string, action: AdaptationAction | st
 }
 
 export interface SessionRecapViewProps {
-  recap: SessionRecapData | null;
+  recap: SessionRecapData;
+  exercises: Exercise[];
+  completedIds: ReadonlySet<string>;
   cumulativeXp: number;
+  onOpenExercise: (exercise: Exercise) => void;
   onReturnToDashboard: () => void;
   onStartNewSession: () => void;
   onRefreshHistory: () => void;
@@ -78,188 +75,137 @@ export interface SessionRecapViewProps {
 
 export default function SessionRecapView({
   recap,
+  exercises,
+  completedIds,
   cumulativeXp,
+  onOpenExercise,
   onReturnToDashboard,
   onStartNewSession,
   onRefreshHistory,
   isStartingSession,
 }: SessionRecapViewProps) {
-  if (!recap) return null;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
 
   const {
     session,
     initialDifficulty,
     finalDifficulty,
-    attemptsCount,
-    completedInSessionCount,
+    results,
     sessionXpEarned,
     historyStatus,
     decisions,
   } = recap;
 
-  const duration = formatDuration(session?.started_at, session?.ended_at);
+  // "Refresh history" goes away when it works: keep the focus on the page.
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (historyStatus || !refreshed.current) return;
+    refreshed.current = false;
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [historyStatus]);
+
+  const { solved, retry } = recapLists(results, completedIds);
+  // After a refresh the answers are unknown until the history arrives: claim nothing before that.
+  const known = !historyStatus || results.length > 0;
+  const headline = known
+    ? `You solved ${solved.length} ${solved.length === 1 ? 'exercise' : 'exercises'}${sessionXpEarned === null ? '' : ` and earned ${sessionXpEarned} XP`}`
+    : sessionXpEarned === null ? 'Your session is finished' : `You earned ${sessionXpEarned} XP this session`;
+
+  const list = (title: string, ids: string[], action: string) => ids.length > 0 && (
+    <section aria-label={title} className="space-y-2">
+      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+      <ul className="divide-y divide-slate-200 border-y border-slate-200">
+        {ids.map((id) => {
+          const exercise = exercises.find((candidate) => candidate.id === id);
+          const name = exercise?.title ?? 'An exercise no longer in the catalogue';
+          return (
+            <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <span className="min-w-0 break-words text-sm text-slate-900">{name}</span>
+              {exercise && (
+                <button
+                  type="button"
+                  onClick={() => onOpenExercise(exercise)}
+                  disabled={isStartingSession}
+                  aria-label={`${action}: ${name}`}
+                  className={SECONDARY}
+                >
+                  {action}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 
   return (
     <div className="min-h-screen bg-app-canvas flex flex-col">
-      <header className="sticky top-0 z-30 h-14 bg-white/80 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-5xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="bg-indigo-600 text-white p-1.5 rounded-lg shadow-xs shrink-0">
-              <Code2 className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
-              CodeLoop
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={onReturnToDashboard}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Dashboard</span>
-          </button>
+      <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-3xl mx-auto h-full px-4 sm:px-6 flex items-center gap-2">
+          <Code2 className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+          <span className="text-sm font-semibold tracking-tight text-slate-900">CodeLoop</span>
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 pb-24 space-y-8">
-        {/* Header & Primary CTAs */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="text-xs font-mono text-slate-500">
-              Session Closed · {formatTime(session?.started_at)} – {formatTime(session?.ended_at)}
-            </p>
-            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900">
-              Session Recap
-            </h1>
-            <p className="text-sm text-slate-600">
-              Review your confirmed progress and the chronological audit timeline of every MAPE-K adaptation decision.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onReturnToDashboard}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-            >
-              Return to Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={onStartNewSession}
-              disabled={isStartingSession}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-            >
-              <Play className="w-4 h-4" aria-hidden="true" />
-              <span>Start New Session</span>
-            </button>
-          </div>
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 pb-24 space-y-6">
+        <div className="space-y-1">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="rounded text-balance text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+          >
+            {headline}
+          </h1>
+          <p className="text-sm text-slate-600">
+            Time {formatDuration(session.started_at, session.ended_at)}
+            {known && ` · ${results.length} ${results.length === 1 ? 'attempt' : 'attempts'}`}
+            {` · ${cumulativeXp} XP in total`}
+          </p>
         </div>
 
-        {/* Elevated Session Stat Cards */}
-        <section
-          aria-label="Session statistics"
-          className="grid grid-cols-2 lg:grid-cols-5 gap-3.5"
-        >
-          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Duration</span>
-              <Clock className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-            </div>
-            <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-              {duration}
-            </p>
+        {historyStatus && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+            <p role="status">{historyStatus}</p>
+            <button type="button" className="font-medium text-indigo-700" onClick={() => { refreshed.current = true; onRefreshHistory(); }}>
+              Refresh history
+            </button>
           </div>
+        )}
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Attempts</span>
-              <Hash className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-            </div>
-            <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-              {attemptsCount}
-            </p>
-          </div>
+        {list('Solved', solved, 'Open')}
+        {list('To try again', retry, 'Try again')}
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Completed</span>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-            </div>
-            <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-              {completedInSessionCount}
-            </p>
-          </div>
+        {initialDifficulty !== finalDifficulty && (
+          <p className="text-sm font-medium text-slate-900">
+            Your level went from {initialDifficulty} to {finalDifficulty}.
+          </p>
+        )}
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Session XP</span>
-              <Award className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-                {sessionXpEarned === null ? '—' : `+${sessionXpEarned}`}
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
-                Total: {cumulativeXp} XP
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={onStartNewSession}
+            disabled={isStartingSession}
+            className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+          >
+            Continue practising
+          </button>
+          <button type="button" onClick={onReturnToDashboard} className={SECONDARY}>
+            Dashboard
+          </button>
+        </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-xs space-y-2 col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Difficulty</span>
-              <TrendingUp className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
-            </div>
-            <div className="flex items-center gap-1 font-mono text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap pt-1.5">
-              <span className="whitespace-nowrap">Level {initialDifficulty}</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="text-indigo-700 whitespace-nowrap">
-                Level {finalDifficulty}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Chronological Explainable Adaptation Log — Expanded Vertical Timeline */}
-        <section aria-labelledby="adaptation-log-heading" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="rounded-lg bg-white border border-slate-200/80 p-1.5 shadow-xs text-indigo-600">
-                <GitBranch className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <div>
-                <h2
-                  id="adaptation-log-heading"
-                  className="text-base font-semibold tracking-tight text-slate-900"
-                >
-                  Explainable Adaptation Log
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Chronological vertical timeline of every asynchronous rule evaluation (R0–R4) and its recorded evidence.
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-2.5 py-0.5 text-xs font-mono tabular-nums text-slate-600 shadow-xs">
-              {decisions.length} {decisions.length === 1 ? 'decision' : 'decisions'}
-            </span>
-          </div>
-
-          {historyStatus && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
-              <p role="status">{historyStatus}</p>
-              <button type="button" className="font-medium text-indigo-700" onClick={onRefreshHistory}>
-                Refresh history
-              </button>
-            </div>
-          )}
-
+        <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer rounded text-sm font-semibold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600">
+            How CodeLoop adapted your exercises
+          </summary>
+          <div className="mt-4">
           {decisions.length === 0 && !historyStatus && (
-            <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs p-8 text-center text-sm text-slate-500">
-              No asynchronous adaptation decisions were processed during this session.
-            </div>
+            <p className="text-sm text-slate-600">
+              CodeLoop did not change anything during this session.
+            </p>
           )}
 
           {decisions.length > 0 && (
@@ -332,7 +278,7 @@ export default function SessionRecapView({
                       {/* Expanded Evidence Metrics Strip */}
                       {evidenceEntries.length > 0 && (
                         <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-medium text-slate-400 mr-1">
+                          <span className="text-[11px] font-medium text-slate-600 mr-1">
                             Evidence:
                           </span>
                           {evidenceEntries.map(([key, val]) => (
@@ -356,7 +302,8 @@ export default function SessionRecapView({
               })}
             </ol>
           )}
-        </section>
+          </div>
+        </details>
       </main>
     </div>
   );

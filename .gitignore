@@ -8,3 +8,5 @@ coverage/
 !.env.example
 
 .idea/
+test-results/
+playwright-report/
