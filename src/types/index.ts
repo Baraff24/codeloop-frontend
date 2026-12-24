@@ -38,6 +38,7 @@ export type EventStatus = (typeof EventStatus)[keyof typeof EventStatus];
 
 export const AdaptationAction = Object.freeze({
   NO_CHANGE: 'NO_CHANGE',
+  OFFER_HINT: 'OFFER_HINT',
   SHOW_HINT: 'SHOW_HINT',
   LOWER_DIFFICULTY: 'LOWER_DIFFICULTY',
   RAISE_DIFFICULTY: 'RAISE_DIFFICULTY',
@@ -60,7 +61,7 @@ export const LATENCY_MODES: Readonly<Record<LatencyModeKey, LatencyModeConfig>> 
   outage: { key: 'outage', label: 'Simulated Outage (>16s)', ms: 18000 },
 });
 
-export const POLICY_VERSION = 'v1.0';
+export const POLICY_VERSION = '2.0';
 export const COOLDOWN_MS = 120_000;
 
 export interface ApiErrorPayload {
@@ -81,29 +82,14 @@ export interface StudentProfile {
   initial_difficulty: number;
 }
 
-export interface LoginCredentials {
-  username: string;
-  password: string;
-}
-
 export interface AuthResponse {
   user: User | null;
   profile: StudentProfile | null;
 }
 
-export interface LogoutResponse {
-  detail: string;
-}
-
 export interface ExerciseOption {
   id: string;
   label: string;
-}
-
-export interface ExerciseSlot {
-  id: string;
-  label: string;
-  placeholder: string;
 }
 
 export interface Exercise {
@@ -113,9 +99,9 @@ export interface Exercise {
   kind: ExerciseKind;
   difficulty: number;
   prompt: string;
+  skill?: string;
   code_snippet?: string;
   options: ExerciseOption[] | null;
-  slots?: ExerciseSlot[] | null;
   base_xp: number;
   is_active?: boolean;
 }
@@ -129,16 +115,6 @@ export interface Hint {
   id: string;
   order: number;
   content: string;
-}
-
-export interface ReleasedHint extends Hint {
-  rule_code: RuleCode;
-  reason: string;
-}
-
-export interface AdaptationNotice {
-  rule_code: RuleCode;
-  reason: string;
 }
 
 export interface ProgressEntry {
@@ -161,7 +137,9 @@ export type EvidenceValue = string | number | boolean | null;
 export type EvidenceMap = Record<string, EvidenceValue>;
 
 export interface AdaptationDecision {
-  id?: string;
+  id: string;
+  reason_code: string;
+  response_status: 'NOT_REQUIRED' | 'PENDING' | 'EXPIRED' | 'DECLINED' | 'ACCEPTED' | 'LEGACY';
   action: AdaptationAction;
   rule_code: RuleCode;
   policy_version: string;
@@ -174,31 +152,19 @@ export interface AdaptationDecision {
   created_at: string;
 }
 
-export interface AuthoritativeDecisionRecord {
-  event_id: string;
-  sequence_number: number;
-  exercise_id: string;
-  exercise_title: string;
-  decision: AdaptationDecision;
-}
-
 export interface Session {
   id: string;
   status: SessionStatus;
   topic?: string;
   initial_difficulty?: number;
   current_difficulty: number;
+  pending_proposal?: AdaptationDecision | null;
+  session_xp_earned?: number;
   started_at: string;
   ended_at: string | null;
 }
 
-export interface ClosedSessionResponse extends Session {
-  decisions: AuthoritativeDecisionRecord[];
-}
-
-export type AttemptAnswer =
-  | { selected_option_id: string }
-  | { slots: Record<string, string> };
+export type AttemptAnswer = { selected_option_id: string };
 
 export interface SubmitAttemptRequest<T = AttemptAnswer> {
   session_id: string;
@@ -251,47 +217,9 @@ export interface CreateTelemetryEventRequest {
   payload?: Record<string, unknown>;
 }
 
-export interface SessionAttemptEntry {
-  attempt: Attempt;
-  event_id: string;
-  exercise_id: string;
-  exercise_title: string;
-  xp_awarded: number;
-  first_completion: boolean;
+export interface NextExercise {
+  difficulty: number;
+  exercise: Exercise | null;
+  alternatives: Exercise[];
+  reason_code: string;
 }
-
-export interface SessionDecisionEntry extends AdaptationDecision {
-  event_id: string;
-  sequence_number?: number;
-  event_kind?: EventKind;
-  exercise_id: string;
-  exercise_title: string;
-}
-
-export type SessionRecapDecisionItem = SessionDecisionEntry | AuthoritativeDecisionRecord;
-
-export interface SessionRecapData {
-  session: Session | ClosedSessionResponse;
-  initialDifficulty: number;
-  finalDifficulty: number;
-  attemptsCount: number;
-  completedInSessionCount: number;
-  sessionXpEarned: number | null;
-  historyStatus?: string;
-  decisions: SessionRecapDecisionItem[];
-}
-
-export interface SimulationSnapshot {
-  latencyMode: LatencyModeKey;
-  latencyMs: number;
-  cooldownRemainingSeconds: number;
-  latestEvent: LearningEventDetail | null;
-  latestDecision: AdaptationDecision | null;
-}
-
-export type PollStatus =
-  | 'idle'
-  | 'answered_adaptation_pending'
-  | 'supported'
-  | 'timeout'
-  | 'failed';

@@ -1,0 +1,323 @@
+[
+  {
+    "exercise": {
+      "id": "22526e6f-f51a-508b-8c09-9648b73f601b",
+      "title": "01. Arithmetic order",
+      "topic": "python-basics",
+      "kind": "CODE_QUIZ",
+      "difficulty": 1,
+      "prompt": "What does this print?",
+      "code_snippet": "print(2 + 3 * 4)",
+      "skill": "expressions",
+      "options": [
+        {
+          "id": "a",
+          "text": "20"
+        },
+        {
+          "id": "b",
+          "text": "14"
+        },
+        {
+          "id": "c",
+          "text": "24"
+        }
+      ],
+      "base_xp": 10
+    },
+    "answers": {
+      "correct_option": "b"
+    },
+    "feedback": {
+      "a": "Check which operator runs first. Do you need to add 2 and 3 first?",
+      "c": "Only two numbers are multiplied. Which ones are they?"
+    },
+    "explanation": "Multiplication comes first. 2 + 12 gives 14.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Multiplication runs before addition."
+      },
+      {
+        "order": 2,
+        "content": "First find the value of 3 times 4."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "a98c334e-9f41-5274-af32-bd088a12725e",
+      "title": "02. List length",
+      "topic": "python-basics",
+      "kind": "CODE_QUIZ",
+      "difficulty": 1,
+      "prompt": "What does this print?",
+      "code_snippet": "print(len([\"a\", \"b\", \"c\"]))",
+      "skill": "lists",
+      "options": [
+        {
+          "id": "a",
+          "text": "2"
+        },
+        {
+          "id": "b",
+          "text": "4"
+        },
+        {
+          "id": "c",
+          "text": "3"
+        }
+      ],
+      "base_xp": 10
+    },
+    "answers": {
+      "correct_option": "c"
+    },
+    "feedback": {
+      "a": "You may have found the last index. How many items are there?",
+      "b": "Brackets delimit the list. Count only the quoted items."
+    },
+    "explanation": "The list contains three strings. len counts all of them.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Count the elements between the brackets."
+      },
+      {
+        "order": 2,
+        "content": "Each quoted string counts as one element."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "b6cb08e2-84ac-59a0-955e-af7bd4eb2c34",
+      "title": "03. Print a variable",
+      "topic": "python-basics",
+      "kind": "GUIDED_COMPLETION",
+      "difficulty": 1,
+      "prompt": "Fill the blank with the variable name to print the value 7.",
+      "code_snippet": "x = 7\nprint(___)",
+      "skill": "variables",
+      "options": [],
+      "base_xp": 10
+    },
+    "answers": {
+      "accepted_answers": [
+        "x"
+      ]
+    },
+    "feedback": {},
+    "explanation": "The name x refers to 7. Quoting the name would print a letter.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Use the name on the left of the assignment."
+      },
+      {
+        "order": 2,
+        "content": "Do not surround the variable with quotes."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "4ffe951b-dcf5-5d9b-91eb-98689bdaaa44",
+      "title": "04. Loop boundaries",
+      "topic": "python-basics",
+      "kind": "CODE_QUIZ",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code_snippet": "print(list(range(1, 4)))",
+      "skill": "sequences",
+      "options": [
+        {
+          "id": "a",
+          "text": "[1, 2, 3]"
+        },
+        {
+          "id": "b",
+          "text": "[1, 2, 3, 4]"
+        },
+        {
+          "id": "c",
+          "text": "[0, 1, 2, 3]"
+        }
+      ],
+      "base_xp": 20
+    },
+    "answers": {
+      "correct_option": "a"
+    },
+    "feedback": {
+      "b": "Does range include the stopping value?",
+      "c": "Check the first argument. Does the sequence start at zero?"
+    },
+    "explanation": "The start is included and the stop is excluded, giving 1, 2 and 3.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "The second argument is a stopping point."
+      },
+      {
+        "order": 2,
+        "content": "The stop value itself is excluded."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "4e58e13a-76b8-54f3-ad77-249cae1dde7b",
+      "title": "05. Slicing a string",
+      "topic": "python-basics",
+      "kind": "GUIDED_COMPLETION",
+      "difficulty": 2,
+      "prompt": "Fill the blank with a slice that takes the first three characters.",
+      "code_snippet": "word = \"python\"\nprint(word[___])",
+      "skill": "sequences",
+      "options": [],
+      "base_xp": 20
+    },
+    "answers": {
+      "accepted_answers": [
+        ":3",
+        "0:3"
+      ]
+    },
+    "feedback": {},
+    "explanation": "The slice includes indices 0, 1 and 2, producing 'pyt'.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "A slice uses a colon between its endpoints."
+      },
+      {
+        "order": 2,
+        "content": "A slice excludes the stop index."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "e5b2d889-c5f9-5df0-bb3c-68188a402a36",
+      "title": "06. Function defaults",
+      "topic": "python-basics",
+      "kind": "CODE_QUIZ",
+      "difficulty": 2,
+      "prompt": "What does this print?",
+      "code_snippet": "def add(a, b=2):\n    return a + b\n\nprint(add(5))",
+      "skill": "functions",
+      "options": [
+        {
+          "id": "a",
+          "text": "5"
+        },
+        {
+          "id": "b",
+          "text": "7"
+        },
+        {
+          "id": "c",
+          "text": "TypeError"
+        }
+      ],
+      "base_xp": 20
+    },
+    "answers": {
+      "correct_option": "b"
+    },
+    "feedback": {
+      "a": "You used a alone. What value does b have when the call leaves it out?",
+      "c": "Does the function require both arguments at call time?"
+    },
+    "explanation": "The call supplies 5 for a. Python uses the default 2 for b, so the result is 7.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Check whether the second argument has a default."
+      },
+      {
+        "order": 2,
+        "content": "The call uses 2 for b."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "fd5824fc-e074-5051-acda-336cbbd785d9",
+      "title": "07. Filter a comprehension",
+      "topic": "python-basics",
+      "kind": "GUIDED_COMPLETION",
+      "difficulty": 3,
+      "prompt": "Fill the blank with a condition that keeps even numbers.",
+      "code_snippet": "[n for n in range(10) if ___]",
+      "skill": "expressions",
+      "options": [],
+      "base_xp": 30
+    },
+    "answers": {
+      "accepted_answers": [
+        "n % 2 == 0",
+        "n%2==0",
+        "0 == n % 2"
+      ]
+    },
+    "feedback": {},
+    "explanation": "Even numbers have zero remainder when divided by two. This keeps 0, 2, 4, 6 and 8.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Check the remainder after division by 2."
+      },
+      {
+        "order": 2,
+        "content": "Even numbers have a remainder of zero."
+      }
+    ]
+  },
+  {
+    "exercise": {
+      "id": "9d8ed6f4-cc85-5075-889f-23373ba4b1fd",
+      "title": "08. List aliases",
+      "topic": "python-basics",
+      "kind": "CODE_QUIZ",
+      "difficulty": 3,
+      "prompt": "What does this print?",
+      "code_snippet": "a = [1]\nb = a\nb.append(2)\nprint(a)",
+      "skill": "lists",
+      "options": [
+        {
+          "id": "a",
+          "text": "[1]"
+        },
+        {
+          "id": "b",
+          "text": "[2]"
+        },
+        {
+          "id": "c",
+          "text": "[1, 2]"
+        }
+      ],
+      "base_xp": 30
+    },
+    "answers": {
+      "correct_option": "c"
+    },
+    "feedback": {
+      "a": "Does assignment make a copy or create another name for the same list?",
+      "b": "Does append replace the existing item?"
+    },
+    "explanation": "Both names refer to the same list. Appending through b also changes what a shows.",
+    "hints": [
+      {
+        "order": 1,
+        "content": "Assigning a list to another variable does not copy it."
+      },
+      {
+        "order": 2,
+        "content": "Both names point to the same list."
+      }
+    ]
+  }
+]

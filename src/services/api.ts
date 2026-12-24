@@ -1,4 +1,3 @@
-import { defaultMockBackend, MockApiError } from './mockBackend.ts';
 import {
   EventKind,
   SessionStatus,
@@ -6,23 +5,25 @@ import {
   type Attempt,
   type AttemptAnswer,
   type AuthResponse,
-  type ClosedSessionResponse,
+  type NextExercise,
   type CreateTelemetryEventRequest,
   type EventAcceptance,
   type Exercise,
   type ExerciseQueryParams,
-  type LatencyModeKey,
   type LearningEventDetail,
   type ProgressEntry,
   type ProgressResponse,
   type Session,
-  type SimulationSnapshot,
   type SubmitAttemptRequest,
   type SubmitAttemptResponse,
   type User,
 } from '../types/index.ts';
 
-export const USE_MOCK = import.meta.env?.VITE_USE_MOCK === 'true';
+export const USE_MOCK = import.meta.env?.DEV === true && import.meta.env?.VITE_USE_MOCK === 'true';
+export async function simulation() {
+  if (!USE_MOCK) throw new Error('Development simulator disabled');
+  return (await import('./mockBackend.ts')).defaultMockBackend;
+}
 const API_BASE = '/api/v1';
 export const AUTH_EXPIRED_EVENT = 'codeloop:auth-expired';
 
@@ -60,7 +61,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
-    public data: ApiErrorPayload | null = null
+    public data: ApiErrorPayload | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -95,7 +96,7 @@ interface RequestOptions {
 
 async function request<T>(
   path: string,
-  { method = 'GET', body, signal, token, csrf }: RequestOptions = {}
+  { method = 'GET', body, signal, token, csrf }: RequestOptions = {},
 ): Promise<{ data: T; status: number }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -121,26 +122,29 @@ async function request<T>(
       0,
       timeout.aborted
         ? 'The server took too long to respond. Please retry.'
-        : 'Unable to read the server response. Check your connection and retry.'
+        : 'Unable to read the server response. Check your connection and retry.',
     );
   }
 
   if (!response.ok) {
-    const payload = data && typeof data === 'object' && !Array.isArray(data)
-      ? data as ApiErrorPayload
-      : null;
+    const payload =
+      data && typeof data === 'object' && !Array.isArray(data) ? (data as ApiErrorPayload) : null;
     const message = errorMessage(data);
     throw new ApiError(
       response.status,
-      message || (response.status >= 500
-        ? 'The API is unavailable. Check that the backend is running and retry.'
-        : `Request failed with status ${response.status}.`),
-      payload
+      message ||
+        (response.status >= 500
+          ? 'The API is unavailable. Check that the backend is running and retry.'
+          : `Request failed with status ${response.status}.`),
+      payload,
     );
   }
 
   if (response.status !== 204 && data === undefined) {
-    throw new ApiError(response.status, 'Expected a JSON response from the API. Check the proxy configuration.');
+    throw new ApiError(
+      response.status,
+      'Expected a JSON response from the API. Check the proxy configuration.',
+    );
   }
   return { data: data as T, status: response.status };
 }
@@ -149,7 +153,7 @@ function withCookieLock<T>(callback: () => Promise<T>): Promise<T> {
   const operation = pendingCookieOperation.then(() =>
     typeof navigator !== 'undefined' && navigator.locks
       ? navigator.locks.request('codeloop-jwt-cookie', callback)
-      : callback()
+      : callback(),
   );
   pendingCookieOperation = operation.catch(() => undefined);
   return operation;
@@ -200,7 +204,9 @@ function refreshTokens(): Promise<BrowserTokens | null> {
       expireSignIn();
       return null;
     }
-  }).finally(() => { refreshInFlight = null; });
+  }).finally(() => {
+    refreshInFlight = null;
+  });
   return refreshInFlight;
 }
 
@@ -257,26 +263,17 @@ function toExercise({ options, ...exercise }: DjangoExercise): Exercise {
   return { ...exercise, options: options.map(({ id, text }) => ({ id, label: text })) };
 }
 
-function runMock<T>(fn: () => T, delayMs = 90): Promise<T> {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        resolve(fn());
-      } catch (error) {
-        reject(error instanceof MockApiError
-          ? new ApiError(error.status, error.message, error.data)
-          : error);
-      }
-    }, delayMs);
-  });
-}
-
 function toAuthResponse({ user }: BrowserTokens): AuthResponse {
   const { pk, ...details } = user;
   return { user: { ...details, id: String(pk) }, profile: null };
 }
 
-export async function register({ username, email, password, confirmPassword }: {
+export async function register({
+  username,
+  email,
+  password,
+  confirmPassword,
+}: {
   username: string;
   email: string;
   password: string;
@@ -290,7 +287,7 @@ export async function register({ username, email, password, confirmPassword }: {
 
 export async function login(identifier: string, password: string): Promise<AuthResponse> {
   if (USE_MOCK) {
-    return runMock(() => defaultMockBackend.login({ username: identifier, password }), 140);
+    return (await simulation()).login();
   }
   return withCookieLock(async () => {
     const { data } = await postWithCookie<BrowserTokens>('/auth/jwt/login/', {
@@ -307,7 +304,7 @@ export async function login(identifier: string, password: string): Promise<AuthR
 
 export async function logout(): Promise<void> {
   if (USE_MOCK) {
-    await runMock(() => defaultMockBackend.logout(), 80);
+    (await simulation()).logout();
     return;
   }
   await withCookieLock(async () => {
@@ -318,20 +315,13 @@ export async function logout(): Promise<void> {
 }
 
 export async function getMe(): Promise<AuthResponse | null> {
-  if (USE_MOCK) {
-    try {
-      return await runMock(() => defaultMockBackend.getMe(), 60);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return null;
-      throw error;
-    }
-  }
-  const tokens = browserTokens ?? await refreshTokens();
+  if (USE_MOCK) return (await simulation()).getMe();
+  const tokens = browserTokens ?? (await refreshTokens());
   return tokens ? toAuthResponse(tokens) : null;
 }
 
 export async function getProgress(): Promise<ProgressResponse> {
-  if (USE_MOCK) return runMock(() => defaultMockBackend.getProgress(), 70);
+  if (USE_MOCK) return (await simulation()).getProgress();
 
   const path = '/gamification/me/progress/';
   const first = await get<Page<ProgressEntry> & { total_xp: number }>(path);
@@ -343,12 +333,11 @@ export async function getProgress(): Promise<ProgressResponse> {
   };
 }
 
-export async function getExercises({
-  topic = '',
-  difficulty = '',
-}: ExerciseQueryParams = {}): Promise<Exercise[]> {
+export async function getExercises({ topic = '', difficulty = '' }: ExerciseQueryParams = {}): Promise<
+  Exercise[]
+> {
   if (USE_MOCK) {
-    return runMock(() => defaultMockBackend.getExercises({ topic, difficulty }), 70);
+    return (await simulation()).getExercises({ topic, difficulty });
   }
   const path = '/learning/exercises/';
   const params = new URLSearchParams();
@@ -360,43 +349,66 @@ export async function getExercises({
 }
 
 export async function getActiveSession(): Promise<Session | null> {
-  if (USE_MOCK) return null;
+  if (USE_MOCK) return (await simulation()).getActiveSession();
 
   const path = '/learning/sessions/';
   const first = await get<Page<Session>>(path);
-  return first.results.find((session) => session.status === SessionStatus.ACTIVE)
-    ?? (await collectPages(first, path)).find((session) => session.status === SessionStatus.ACTIVE)
-    ?? null;
-}
-
-export async function createSession(): Promise<Session> {
-  if (USE_MOCK) return runMock(() => defaultMockBackend.createSession(), 100);
-  return (await post<Session>('/learning/sessions/', {})).data;
-}
-
-export async function getNextExercise(sessionId: string): Promise<{ difficulty: number; exercise: Exercise | null }> {
-  const result = await get<{ difficulty: number; exercise: DjangoExercise | null }>(
-    `/learning/sessions/${encodeURIComponent(sessionId)}/next-exercise/`
+  return (
+    first.results.find((session) => session.status === SessionStatus.ACTIVE) ??
+    (await collectPages(first, path)).find((session) => session.status === SessionStatus.ACTIVE) ??
+    null
   );
-  return { difficulty: result.difficulty, exercise: result.exercise ? toExercise(result.exercise) : null };
 }
 
-export async function closeSession(sessionId: string): Promise<ClosedDjangoSession | ClosedSessionResponse> {
-  if (USE_MOCK) return runMock(() => defaultMockBackend.closeSession(sessionId), 100);
-  return (await post<ClosedDjangoSession>(`/learning/sessions/${encodeURIComponent(sessionId)}/close/`)).data;
+export async function createSession(topic = '', starting_exercise_id?: string): Promise<Session> {
+  if (USE_MOCK) return (await simulation()).createSession(topic, starting_exercise_id);
+  return (await post<Session>('/learning/sessions/', { topic, starting_exercise_id })).data;
+}
+
+export async function getSession(id: string, signal?: AbortSignal): Promise<Session> {
+  if (USE_MOCK) return (await simulation()).getSession(id);
+  return get<Session>('/learning/sessions/' + encodeURIComponent(id) + '/', signal);
+}
+
+export async function getNextExercise(sessionId: string, current?: string): Promise<NextExercise> {
+  if (USE_MOCK) return (await simulation()).next(sessionId, current);
+  const suffix = current ? '?current_exercise_id=' + encodeURIComponent(current) : '';
+  const data = await get<{
+    difficulty: number;
+    exercise: DjangoExercise | null;
+    alternatives?: DjangoExercise[];
+    reason_code: string;
+  }>('/learning/sessions/' + encodeURIComponent(sessionId) + '/next-exercise/' + suffix);
+  return {
+    ...data,
+    exercise: data.exercise ? toExercise(data.exercise) : null,
+    alternatives: (data.alternatives ?? []).map(toExercise),
+  };
+}
+
+export async function respond(id: string, choice: 'ACCEPT' | 'DECLINE'): Promise<Session> {
+  if (USE_MOCK) return (await simulation()).respond(id, choice);
+  return (await post<Session>('/adaptation/decisions/' + encodeURIComponent(id) + '/respond/', { choice }))
+    .data;
+}
+
+export async function chooseLevel(id: string, difficulty: number): Promise<Session> {
+  if (USE_MOCK) return (await simulation()).chooseLevel(id, difficulty);
+  return (await post<Session>('/learning/sessions/' + encodeURIComponent(id) + '/level/', { difficulty }))
+    .data;
+}
+
+export async function closeSession(id: string): Promise<ClosedDjangoSession> {
+  if (USE_MOCK) return (await simulation()).closeSession(id);
+  return (await post<ClosedDjangoSession>('/learning/sessions/' + encodeURIComponent(id) + '/close/')).data;
 }
 
 export async function submitAttempt({
   answer,
   ...ids
 }: SubmitAttemptRequest<AttemptAnswer | string>): Promise<SubmitAttemptResponse> {
-  if (USE_MOCK && typeof answer !== 'string') {
-    return runMock(() => defaultMockBackend.submitAttempt({ ...ids, answer }), 160);
-  }
-  if (typeof answer !== 'string' && 'slots' in answer) {
-    throw new ApiError(400, 'Enter the answer as Python text.');
-  }
   const value = typeof answer === 'string' ? answer : answer.selected_option_id;
+  if (USE_MOCK) return (await simulation()).submitAttempt({ ...ids, answer: value });
   const { data, status } = await post<DjangoAttempt>('/learning/attempts/', { ...ids, answer: value });
   return {
     attempt: data,
@@ -413,37 +425,19 @@ export async function createTelemetryEvent({
   ...ids
 }: CreateTelemetryEventRequest): Promise<EventAcceptance> {
   const event = { ...ids, kind, payload };
-  if (USE_MOCK) return runMock(() => defaultMockBackend.createTelemetryEvent(event), 120);
+  if (USE_MOCK) return (await simulation()).createTelemetryEvent(event);
   return (await post<EventAcceptance>('/telemetry/events/', event)).data;
-}
-
-export function getTelemetryEvent(eventId: string, signal?: AbortSignal): Promise<LearningEventDetail> {
-  if (USE_MOCK) return runMock(() => defaultMockBackend.getTelemetryEvent(eventId), 60);
-  return get<LearningEventDetail>(`/telemetry/events/${encodeURIComponent(eventId)}/`, signal);
 }
 
 export async function getSessionEvents(
   sessionId: string,
   exerciseId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<LearningEventDetail[]> {
+  if (USE_MOCK) return (await simulation()).events(sessionId, exerciseId);
   const path = '/telemetry/events/';
   const params = new URLSearchParams({ session_id: sessionId });
   if (exerciseId) params.set('exercise_id', exerciseId);
   const first = await get<Page<LearningEventDetail>>(`${path}?${params}`, signal);
   return collectPages(first, path, signal);
 }
-
-export function setMockLatencyMode(mode: LatencyModeKey): LatencyModeKey | null {
-  return USE_MOCK ? defaultMockBackend.setLatencyMode(mode) : null;
-}
-
-export function fastForwardMockCooldown(sessionId?: string | null): boolean {
-  return USE_MOCK && defaultMockBackend.fastForwardCooldown(sessionId);
-}
-
-export function getMockSimulationSnapshot(activeSessionId: string | null = null): SimulationSnapshot | null {
-  return USE_MOCK ? defaultMockBackend.getSimulationSnapshot(activeSessionId) : null;
-}
-
-export { LATENCY_MODES } from '../types/index.ts';

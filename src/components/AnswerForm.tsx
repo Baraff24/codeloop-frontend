@@ -1,331 +1,277 @@
-import type { FormEvent, ReactNode } from 'react';
-import { HelpCircle, Loader2, RefreshCw, Send } from './Icons.tsx';
-import { ExerciseKind, type Exercise } from '../types/index.ts';
-import { highlightPythonLine } from '../utils/codeFormat.tsx';
+import { useEffect, useReducer, useState, type ReactNode } from 'react';
+import { generateUuid } from '../utils/codeFormat';
+import { ApiError, submitAttempt, createTelemetryEvent } from '../services/api';
+import type { Exercise, LearningEventDetail, SubmitAttemptResponse } from '../types';
+import { Lightbulb, RefreshCw } from './Icons';
 
-const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
-
-export interface AnswerFormProps {
-  exercise: Exercise | null;
-  selectedOptionId: string;
-  slotValues: Record<string, string>;
-  textAnswer: string;
-  onSelectOption: (optionId: string) => void;
-  onChangeSlot: (slotId: string, value: string) => void;
-  onChangeText: (value: string) => void;
-  onSubmit: () => void;
-  onRetrySubmit: () => void;
-  onRequestHint: () => void;
-  isSubmitting: boolean;
-  isRequestingHint: boolean;
-  disabled: boolean;
-  isPolling: boolean;
-  hintsExhausted: boolean;
-  submitError: string;
-  canRetrySubmission: boolean;
-  hintError: string;
-  isConflictError: boolean;
-  onResetConflict: () => void;
-  feedbackSlot?: ReactNode;
+type Draft = { answer: string; key: string; result?: SubmitAttemptResponse; error?: string };
+type Action =
+  | { type: 'edit'; value: string; key: string }
+  | { type: 'grade'; result: SubmitAttemptResponse; key: string }
+  | { type: 'error'; message: string; key: string };
+export function reducer(state: Draft, action: Action): Draft {
+  switch (action.type) {
+    case 'edit':
+      return { answer: action.value, key: action.key };
+    case 'grade':
+      return { answer: state.answer, key: action.key, result: action.result };
+    case 'error':
+      return { ...state, key: action.key, error: action.message };
+  }
 }
-
+interface Props {
+  sessionId: string;
+  exercise: Exercise;
+  busy: boolean;
+  events: LearningEventDetail[];
+  run: (fn: () => Promise<void>) => Promise<void>;
+  onGrade: (result: SubmitAttemptResponse) => Promise<void>;
+  refresh: () => void;
+  onNext: () => void;
+  children: ReactNode;
+  pendingChoice: boolean;
+}
 export default function AnswerForm({
-  exercise,
-  selectedOptionId,
-  slotValues,
-  textAnswer,
-  onSelectOption,
-  onChangeSlot,
-  onChangeText,
-  onSubmit,
-  onRetrySubmit,
-  onRequestHint,
-  isSubmitting,
-  isRequestingHint,
-  disabled,
-  isPolling,
-  hintsExhausted,
-  submitError,
-  canRetrySubmission,
-  hintError,
-  isConflictError,
-  onResetConflict,
-  feedbackSlot = null,
-}: AnswerFormProps) {
-  if (!exercise) return null;
-
-  const isCodeQuiz = exercise.kind === ExerciseKind.CODE_QUIZ;
-  const isGuided = exercise.kind === ExerciseKind.GUIDED_COMPLETION;
-
-  const hasSlots = Boolean(exercise.slots?.length);
-  const canSubmit = isCodeQuiz
-    ? Boolean(selectedOptionId)
-    : hasSlots
-      ? exercise.slots?.every((slot) => Boolean(slotValues[slot.id]?.trim()))
-      : Boolean(textAnswer.trim()) && textAnswer.length <= 4000;
-
-  const disableActions = disabled || isPolling;
-
-  const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!canSubmit || disableActions || isConflictError) return;
-    onSubmit();
-  };
-
-  const renderGuidedCodeLines = () => {
-    const lines = String(exercise.code_snippet || '').split('\n');
-    const slotMap = new Map((exercise.slots || []).map((s) => [s.id, s]));
-
-    return lines.map((line, lineIndex) => {
-      const segments = line.split(/(\{\{[^}]+\}\})/g);
-
-      return (
-        <div key={lineIndex} className="flex items-center min-h-[2.15rem]">
-          <span
-            aria-hidden="true"
-            className="select-none w-8 pr-4 text-right text-zinc-600 tabular-nums shrink-0"
-          >
-            {lineIndex + 1}
-          </span>
-          <div className="flex-1 whitespace-pre flex flex-wrap items-center gap-y-1">
-            {segments.map((segment, segIdx) => {
-              const slotMatch = segment.match(/^\{\{([^}]+)\}\}$/);
-              if (slotMatch) {
-                const slotId = slotMatch[1];
-                const slotMeta = slotMap.get(slotId) || {
-                  id: slotId,
-                  label: slotId,
-                  placeholder: 'code',
-                };
-                const value = slotValues[slotId] ?? '';
-                const inputWidthCh = Math.max(
-                  12,
-                  Math.min(28, Math.max(value.length, (slotMeta.placeholder || '').length) + 3)
-                );
-
-                return (
-                  <input
-                    key={slotId}
-                    id={`guided-${exercise.id}-${slotId}`}
-                    type="text"
-                    value={value}
-                    disabled={disabled}
-                    onChange={(e) => onChangeSlot(slotId, e.target.value)}
-                    placeholder={slotMeta.placeholder}
-                    aria-label={slotMeta.label}
-                    autoComplete="off"
-                    spellCheck={false}
-                    style={{ width: `${inputWidthCh}ch` }}
-                    className="mx-1 inline-block rounded-md bg-zinc-900/95 border border-zinc-600 px-2.5 py-0.5 font-mono text-sm text-white placeholder:text-zinc-500 shadow-inner focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus-visible:border-indigo-400 transition-all duration-150"
-                  />
-                );
-              }
-              return (
-                <span key={segIdx} className="whitespace-pre">
-                  {highlightPythonLine(segment)}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      );
+  sessionId,
+  exercise: e,
+  busy,
+  events,
+  run,
+  onGrade,
+  refresh,
+  onNext,
+  children,
+  pendingChoice,
+}: Props) {
+  const [draft, dispatch] = useReducer(reducer, undefined, (): Draft => ({
+    answer: '',
+    key: generateUuid(),
+  }));
+  const [hintKey, setHintKey] = useState(generateUuid);
+  const [requested, setRequested] = useState('');
+  const history = events.filter((h) => h.exercise_id === e.id);
+  const hints = history.flatMap((h) => (h.decision?.hint ? [h.decision.hint] : []));
+  const exhausted = history.some((h) => h.decision?.reason_code === 'NO_HINTS_REMAINING');
+  const hintPending =
+    history.some((h) => h.kind === 'HINT_REQUESTED' && h.status === 'PENDING' && !h.blocked_by_event_id) ||
+    (!!requested && !history.some((h) => h.id === requested));
+  const offered = history.reduce(
+    (open, h) =>
+      h.kind === 'ATTEMPT_CORRECT' || h.decision?.hint ? false : open || h.decision?.action === 'OFFER_HINT',
+    false,
+  );
+  const ok = draft.result?.attempt.outcome === 'CORRECT',
+    quiz = e.kind === 'CODE_QUIZ';
+  const edit = (value: string) => dispatch({ type: 'edit', value, key: generateUuid() });
+  const grade = () =>
+    run(async () => {
+      if (!draft.answer.trim() || ok) return;
+      try {
+        const result = await submitAttempt({
+          session_id: sessionId,
+          exercise_id: e.id,
+          answer: draft.answer,
+          submission_key: draft.key,
+        });
+        dispatch({ type: 'grade', result, key: generateUuid() });
+        await onGrade(result);
+      } catch (error) {
+        const conflict = error instanceof ApiError && error.status === 409;
+        dispatch({
+          type: 'error',
+          key: conflict ? generateUuid() : draft.key,
+          message: error instanceof Error ? error.message : 'Please retry.',
+        });
+      }
     });
-  };
-
+  useEffect(() => {
+    if (!quiz || busy || ok) return;
+    function shortcut(ev: KeyboardEvent) {
+      if (
+        ev.metaKey ||
+        ev.altKey ||
+        ev.ctrlKey ||
+        ev.repeat ||
+        document.querySelector('dialog[open]') ||
+        (ev.target instanceof Element &&
+          ev.target.closest('button,textarea,select,summary,input:not([type=radio])'))
+      )
+        return;
+      const option = e.options?.[ev.key.toLowerCase().charCodeAt(0) - 97];
+      if (ev.key.length === 1 && option) {
+        ev.preventDefault();
+        edit(option.id);
+        document.getElementById('answer-' + option.id)?.focus();
+      }
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        void grade();
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
+  function requestHint() {
+    void run(async () => {
+      try {
+        const event = await createTelemetryEvent({
+          session_id: sessionId,
+          exercise_id: e.id,
+          event_key: hintKey,
+        });
+        setHintKey(generateUuid());
+        setRequested(event.id);
+        refresh();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) setHintKey(generateUuid());
+        throw err;
+      }
+    });
+  }
+  const result = draft.result;
   return (
-    <form onSubmit={handleFormSubmit} className="space-y-3.5" noValidate>
-      {isCodeQuiz && (
-        <fieldset className="space-y-2" disabled={disabled}>
-          <legend className="text-xs font-medium text-slate-600 mb-1.5">
-            Select your answer
-          </legend>
-          <div className="space-y-2" role="radiogroup" aria-label="Answer options">
-            {(exercise.options || []).map((option, idx) => {
-              const isSelected = selectedOptionId === option.id;
-              const inputId = `quiz-${exercise.id}-${option.id}`;
-              const letter = OPTION_LETTERS[idx] || option.id.toUpperCase();
-
-              return (
-                <label
-                  key={option.id}
-                  htmlFor={inputId}
-                  className={`flex items-center gap-3 w-full rounded-xl border px-3.5 py-2.5 cursor-pointer transition-all duration-150 focus-within:ring-2 focus-within:ring-indigo-600 focus-within:ring-offset-1 ${
-                    isSelected
-                      ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-600/15 text-slate-900'
-                      : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/70 text-slate-800'
-                  } ${isSubmitting ? 'opacity-60 cursor-not-allowed' : ''}`}
-                >
-                  <input
-                    id={inputId}
-                    type="radio"
-                    name={`exercise-${exercise.id}`}
-                    value={option.id}
-                    checked={isSelected}
-                    onChange={() => onSelectOption(option.id)}
-                    className="h-4 w-4 text-indigo-600 border-slate-300 focus:ring-indigo-600 shrink-0"
-                  />
-                  <span
-                    className={`inline-flex items-center justify-center w-6 h-6 rounded-md border font-mono text-xs font-semibold shrink-0 transition-colors ${
-                      isSelected
-                        ? 'border-indigo-300 bg-indigo-600 text-white shadow-xs'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 shadow-[0_1px_0_rgba(15,23,42,0.06)]'
-                    }`}
-                  >
-                    {letter}
-                  </span>
-                  <code className="font-mono text-sm text-slate-900 break-all">
-                    {option.label}
-                  </code>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
-
-      {isGuided && hasSlots && (
-        <div className="space-y-2.5">
-          <div className="rounded-xl bg-zinc-950 ring-1 ring-zinc-800 shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-3.5 py-2 bg-zinc-900/70 border-b border-zinc-800/90">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-700" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-700" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-700" />
-                </div>
-                <span className="rounded-md bg-zinc-800/80 border border-zinc-700/70 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-200 truncate">
-                  exercise.py
-                </span>
-              </div>
-              <span className="inline-flex items-center rounded-full bg-zinc-800/90 border border-zinc-700/70 px-2 py-0.5 font-mono text-[11px] text-zinc-300 whitespace-nowrap shrink-0">
-                Python 3
-              </span>
-            </div>
-            <div className="p-3.5 sm:p-4 overflow-x-auto font-mono text-sm leading-7 text-zinc-100">
-              {renderGuidedCodeLines()}
-            </div>
-          </div>
-
-          {/* Explicit accessible <label> associations tied to inline code inputs */}
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            {(exercise.slots || []).map((slot, index) => (
+    <form
+      className="mt-7 space-y-5"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        void grade();
+      }}
+    >
+      <fieldset disabled={busy || ok}>
+        <legend className="mb-3 text-base font-semibold">Your answer</legend>
+        {quiz ? (
+          <div
+            className={
+              'grid gap-3 ' +
+              (e.options?.every((o) => o.label.length <= 10) && e.options.length === 3
+                ? 'sm:grid-cols-3'
+                : '')
+            }
+          >
+            {e.options?.map((o, i) => (
               <label
-                key={slot.id}
-                htmlFor={`guided-${exercise.id}-${slot.id}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 cursor-pointer hover:border-indigo-300 hover:text-slate-900 transition-colors"
+                key={o.id}
+                className="flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-[#333947] bg-panel px-4 py-3 font-mono hover:border-slate-500 has-checked:border-mint has-checked:bg-[#152b29] has-checked:text-mint has-focus-visible:outline-2 has-focus-visible:outline-violet-300"
               >
-                <span className="font-mono text-[11px] font-semibold text-indigo-600">
-                  Slot {index + 1}
+                <input
+                  id={'answer-' + o.id}
+                  className="peer sr-only"
+                  type="radio"
+                  name="answer"
+                  value={o.id}
+                  checked={draft.answer === o.id}
+                  onChange={() => edit(o.id)}
+                />
+                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-[#394050] bg-[#222835] text-sm text-muted peer-checked:bg-mint peer-checked:text-canvas">
+                  {String.fromCharCode(i + 65)}
                 </span>
-                <span aria-hidden="true" className="text-slate-300">
-                  ·
-                </span>
-                <span className="font-medium text-slate-700">{slot.label}</span>
+                <span className="break-all whitespace-pre-wrap">{o.label}</span>
               </label>
             ))}
           </div>
-        </div>
-      )}
-
-      {isGuided && !hasSlots && (
-        <div className="space-y-2">
-          <label htmlFor="guided-answer" className="text-sm font-medium text-slate-700">Your Python answer</label>
+        ) : (
           <textarea
-            id="guided-answer"
-            className="block w-full resize-y rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            rows={4}
-            maxLength={4000}
-            value={textAnswer}
-            disabled={disabled}
+            rows={2}
+            className="w-full rounded-xl border border-slate-600 bg-panel p-4 font-mono focus:border-mint"
+            value={draft.answer}
+            onChange={(ev) => edit(ev.target.value)}
+            aria-label="Python fragment"
+            spellCheck={false}
             autoComplete="off"
             autoCapitalize="off"
-            spellCheck={false}
-            onChange={(event) => onChangeText(event.target.value)}
+            maxLength={4000}
+            placeholder="Replace ___ with Python code"
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+                ev.preventDefault();
+                void grade();
+              }
+            }}
           />
-        </div>
-      )}
-
-      {submitError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-200 border-l-4 border-l-rose-500 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3"
-        >
-          <span>{submitError}</span>
-          {isConflictError ? (
+        )}
+      </fieldset>
+      <div aria-live="polite" className="space-y-3">
+        {draft.error && (
+          <p role="alert" className="text-rose-300">
+            {draft.error}
+          </p>
+        )}
+        {result && (
+          <div
+            className={
+              'rounded-xl border p-4 ' +
+              (ok
+                ? 'border-emerald-800 bg-emerald-950/50 text-mint'
+                : 'border-orange-900 bg-orange-950/30 text-orange-200')
+            }
+          >
+            <strong>
+              {ok
+                ? result.first_completion
+                  ? 'Correct · +' + result.xp_awarded + ' XP'
+                  : 'Correct · Review complete'
+                : 'Try again'}
+            </strong>
+            <p className="mt-1 text-[.95rem] text-slate-200">{result.attempt.feedback}</p>
+          </div>
+        )}
+        {hints.map((h) => (
+          <div key={h.id} className="surface p-4">
+            <strong className="text-gold">Hint {h.order}</strong>
+            <p className="mt-1 text-sm text-slate-200">{h.content}</p>
+          </div>
+        ))}
+        {offered && !ok && !exhausted && !hintPending && (
+          <p className="rounded-xl border border-violet-400/25 bg-violet-400/10 p-4 text-violet-200">
+            A hint is ready. Reveal a clue or keep working on your own.
+          </p>
+        )}
+      </div>
+      {children}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {ok ? (
+          <>
+            <button type="button" className="sub" disabled={busy} onClick={() => edit('')}>
+              <RefreshCw className="size-4" />
+              Practise again
+            </button>
+            {!pendingChoice && (
+              <button type="button" className="btn primary" disabled={busy} onClick={onNext}>
+                Next exercise
+              </button>
+            )}
+          </>
+        ) : (
+          <>
             <button
               type="button"
-              onClick={onResetConflict}
-              disabled={disableActions || !canSubmit}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              disabled={busy || hintPending || exhausted}
+              className="btn"
+              onClick={requestHint}
             >
-              Reset &amp; submit as new attempt
+              <Lightbulb className="size-4" aria-hidden />
+              {hintPending
+                ? 'Hint pending'
+                : exhausted
+                  ? 'All hints used'
+                  : offered
+                    ? 'Reveal hint'
+                    : hints.length
+                      ? 'Next hint'
+                      : 'Get a hint'}
             </button>
-          ) : canRetrySubmission && (
             <button
-              type="button"
-              onClick={onRetrySubmit}
-              disabled={disableActions || !canSubmit}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              type="submit"
+              className="btn primary disabled:opacity-75"
+              disabled={busy || !draft.answer.trim()}
             >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              Retry submission
+              {draft.error ? 'Retry answer' : 'Check answer'}
+              <kbd aria-hidden className="hidden rounded border border-black/20 px-1.5 sm:inline">
+                {quiz ? '↵' : 'Ctrl ↵'}
+              </kbd>
             </button>
-          )}
-        </div>
-      )}
-
-      {hintError && (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-          {hintError}
-        </p>
-      )}
-
-      {feedbackSlot}
-
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={!canSubmit || disableActions || isConflictError}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                Grading...
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" aria-hidden="true" />
-                Submit Answer
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onRequestHint}
-            disabled={disableActions || hintsExhausted}
-            title="Request the next prepared hint for this exercise (no XP penalty)"
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
-          >
-            {isRequestingHint ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                Requesting...
-              </>
-            ) : (
-              <>
-                <HelpCircle className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                {hintsExhausted ? 'All Hints Released' : hintError ? 'Retry Hint Request' : 'Request Hint'}
-              </>
-            )}
-          </button>
-        </div>
-
-        <span className="text-xs text-slate-500">
-          Requesting hints carries no XP penalty.
-        </span>
+          </>
+        )}
       </div>
     </form>
   );
