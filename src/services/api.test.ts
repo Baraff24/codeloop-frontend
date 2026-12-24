@@ -120,3 +120,46 @@ test('returns the original 401 if the refresh cookie was cleared in another tab'
   await assert.rejects(getExercises(), { name: 'ApiError', status: 401, message: 'Expired' });
   assert.equal(await getMe(), null);
 });
+
+test('targeted sessions, excluded exercise and explicit choice use the Django contract', async (t) => {
+  const seen: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const path = url.slice('/api/v1/'.length);
+    if (path === 'auth/jwt/csrf/') return json({ csrf_token: 'token' });
+    if (path === 'auth/jwt/login/') return json(jwt('session', 'access'));
+    if (path === 'auth/jwt/logout/') return json({});
+    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer access');
+    seen.push(path);
+    const input = options.body && JSON.parse(String(options.body));
+    if (path === 'learning/sessions/')
+      assert.deepEqual(input, { topic: 'python-basics', starting_exercise_id: 'open' });
+    if (path.includes('next-exercise'))
+      return json({
+        difficulty: 1,
+        exercise: null,
+        reason_code: 'LEVEL_COMPLETE',
+        alternatives: [{ id: 'next', code_snippet: 'print(1)', options: [{ id: 'a', text: '1' }] }],
+      });
+    if (path.includes('respond')) assert.deepEqual(input, { choice: 'DECLINE' });
+    if (path.endsWith('/level/')) assert.deepEqual(input, { difficulty: 2 });
+    return json({ id: 's', current_difficulty: 1, pending_proposal: null });
+  });
+  const api = await import('./api.ts');
+  await login(user.email, 'test-password');
+  try {
+    await api.createSession('python-basics', 'open');
+    const next = await api.getNextExercise('s', 'open');
+    assert.equal(next.alternatives[0].code_snippet, 'print(1)');
+    assert.equal(next.alternatives[0].options?.[0].label, '1');
+    await api.respond('decision', 'DECLINE');
+    await api.chooseLevel('s', 2);
+    assert.deepEqual(seen, [
+      'learning/sessions/',
+      'learning/sessions/s/next-exercise/?current_exercise_id=open',
+      'adaptation/decisions/decision/respond/',
+      'learning/sessions/s/level/',
+    ]);
+  } finally {
+    await logout();
+  }
+});

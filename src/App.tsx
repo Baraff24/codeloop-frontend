@@ -1,423 +1,466 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2 } from './components/Icons.tsx';
-import DevSimulationBar from './components/DevSimulationBar.tsx';
+import { useEffect, useRef, useState } from 'react';
 import {
-  ApiError,
   AUTH_EXPIRED_EVENT,
   USE_MOCK,
-  closeSession,
-  createSession,
-  getActiveSession,
-  getExercises,
-  getMe,
-  getNextExercise,
-  getProgress,
-  getSessionEvents,
   login,
   logout,
-} from './services/api.ts';
-import {
-  AttemptOutcome,
-  EventKind,
-  EventStatus,
-  type AuthResponse,
-  type Exercise,
-  type LearningEventDetail,
-  type ProgressResponse,
-  type Session,
-  type SessionAttemptEntry,
-  type SessionRecapData,
-} from './types/index.ts';
-import DashboardView from './views/DashboardView.tsx';
-import EmailConfirmationView from './views/EmailConfirmationView.tsx';
-import HomeView from './views/HomeView.tsx';
-import LoginView from './views/LoginView.tsx';
-import RegisterView from './views/RegisterView.tsx';
-import SessionRecapView from './views/SessionRecapView.tsx';
-import SessionWorkspace from './views/SessionWorkspace.tsx';
+  getMe,
+  getActiveSession,
+  getExercises,
+  getProgress,
+  getNextExercise,
+  createSession,
+  closeSession,
+  respond,
+  chooseLevel,
+  ApiError,
+} from './services/api';
+import type {
+  Exercise,
+  AuthResponse,
+  Session,
+  NextExercise,
+  SubmitAttemptResponse,
+  ProgressResponse,
+} from './types';
 
-type AppView = 'loading' | 'login' | 'dashboard' | 'workspace' | 'recap';
-
-const EMPTY_PROGRESS: ProgressResponse = {
-  total_xp: 0,
-  completed_exercise_ids: [],
-  progress: [],
-};
-
-function pickMockStartingExercise(session: Session, exercises: Exercise[], progress: ProgressResponse) {
-  const preferred = exercises.filter((exercise) => exercise.difficulty === session.current_difficulty);
-  const completed = new Set(progress.completed_exercise_ids);
-  return preferred.find((exercise) => !completed.has(exercise.id))
-    ?? exercises.find((exercise) => !completed.has(exercise.id))
-    ?? preferred[0]
-    ?? exercises[0];
-}
-
-function withEventHistory(
-  recap: SessionRecapData,
-  events: LearningEventDetail[],
-  exercises: Exercise[]
-): SessionRecapData {
-  const titles = new Map(exercises.map((exercise) => [exercise.id, exercise.title]));
-  const correct = events.filter((event) => event.kind === EventKind.ATTEMPT_CORRECT);
-  const decisions = events.flatMap((event) => event.decision ? [{
-    event_id: event.id,
-    sequence_number: event.sequence_number,
-    exercise_id: event.exercise_id,
-    exercise_title: titles.get(event.exercise_id) ?? event.exercise_id,
-    decision: event.decision,
-  }] : []);
-  const hasFailed = events.some((event) => event.status === EventStatus.FAILED || event.blocked_by_event_id);
-  const hasPending = events.some((event) => event.status === EventStatus.PENDING);
-  return {
-    ...recap,
-    initialDifficulty: decisions[0]?.decision.previous_difficulty ?? recap.initialDifficulty,
-    finalDifficulty: decisions.at(-1)?.decision.new_difficulty ?? recap.finalDifficulty,
-    attemptsCount: events.filter((event) => event.kind !== EventKind.HINT_REQUESTED).length,
-    completedInSessionCount: new Set(correct.map((event) => event.exercise_id)).size,
-    decisions,
-    historyStatus: hasFailed
-      ? 'Some adaptive events need attention on the server.'
-      : hasPending ? 'The server is still processing adaptive events.' : undefined,
-  };
-}
+import { useEventPolling } from './hooks/useEventPolling';
+import { Navigation, type Page } from './components/Navigation';
+import { Path, topicName, title } from './components/Path';
+import { Layers, LogOut } from './components/Icons';
+import ExercisePanel from './components/ExercisePanel';
+import AnswerForm from './components/AnswerForm';
+import { Library, Progress, Proposal } from './views/SessionWorkspace';
+import HomeView from './views/HomeView';
+import LoginView from './views/LoginView';
+import RegisterView from './views/RegisterView';
+import EmailConfirmationView from './views/EmailConfirmationView';
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  const startDemo = USE_MOCK && new URLSearchParams(window.location.search).get('autostart') === '1';
-
+  const auto = USE_MOCK && new URLSearchParams(location.search).get('autostart') === '1';
   if (path === '/email-confirmation/confirmed') return <EmailConfirmationView confirmed />;
   if (path === '/email-confirmation/invalid') return <EmailConfirmationView confirmed={false} />;
   if (path === '/register' && !USE_MOCK) return <RegisterView />;
-  if (path === '/login' || path === '/app' || startDemo) return <PracticeApp startDemo={startDemo} />;
+  if (path === '/app' || path === '/login' || auto) return <Account auto={auto} />;
   return <HomeView demo={USE_MOCK} />;
 }
 
-function PracticeApp({ startDemo }: { startDemo: boolean }) {
-  const [view, setView] = useState<AppView>('loading');
-  const [auth, setAuth] = useState<AuthResponse | null>(null);
-  const [progress, setProgress] = useState(EMPTY_PROGRESS);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [activeSession, setActiveSession] = useState<Session | null>(null);
-  const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
-  const [sessionAttempts, setSessionAttempts] = useState<SessionAttemptEntry[]>([]);
-  const [sessionRecap, setSessionRecap] = useState<SessionRecapData | null>(null);
-  const [recapRefresh, setRecapRefresh] = useState(0);
+function Account({ auto }: { auto: boolean }) {
+  const [auth, setAuth] = useState<AuthResponse | null>(),
+    [error, setError] = useState(''),
+    [revision, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const expire = () => {
+      setAuth(null);
+      window.history.replaceState(null, '', '/login');
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, expire);
+    async function load() {
+      setError('');
+      try {
+        const me = (await getMe()) ?? (auto ? await login('student_demo', 'demo_password') : null);
+        if (active) setAuth(me);
+      } catch (err) {
+        if (active) setError(message(err));
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EXPIRED_EVENT, expire);
+    };
+  }, [auto, revision]);
+  if (error)
+    return (
+      <main className="shell space-y-4 py-10">
+        <p role="alert">{error}</p>
+        <button className="btn" onClick={() => retry(revision + 1)}>
+          Retry
+        </button>
+      </main>
+    );
+  if (auth === undefined)
+    return (
+      <main className="shell py-10" role="status">
+        Opening CodeLoop…
+      </main>
+    );
+  if (!auth?.user)
+    return (
+      <LoginView
+        onAuthenticated={(me) => {
+          history.replaceState(null, '', '/app');
+          setAuth(me);
+        }}
+      />
+    );
+  return (
+    <Practice
+      key={auth.user.id}
+      username={auth.user.username || auth.user.email}
+      signOut={async () => {
+        await logout();
+        history.replaceState(null, '', '/login');
+        setAuth(null);
+      }}
+    />
+  );
+}
+const message = (err: unknown) => (err instanceof Error ? err.message : 'Request failed. Please try again.');
+function Practice({ username, signOut }: { username: string; signOut: () => Promise<void> }) {
+  const [items, setItems] = useState<Exercise[]>([]),
+    [progress, setProgress] = useState<ProgressResponse>(),
+    [base, setBase] = useState<Session>();
+  const [current, select] = useState<Exercise>(),
+    [page, navigate] = useState<Page>('Exercises');
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState('');
+  const [alternatives, setAlternatives] = useState<NextExercise>();
+  const lock = useRef(false),
+    end = useRef<HTMLDialogElement>(null);
+  const poll = useEventPolling(base?.id);
+  const session = base?.status === 'CLOSED' ? base : (poll.session ?? base);
+  useEffect(() => {
+    if (poll.session?.status === 'CLOSED' && base?.status === 'ACTIVE') {
+      setBase(poll.session);
+      select(undefined);
+      setAlternatives(undefined);
+      navigate('Progress');
+    }
+  }, [poll.session, base]);
+  const active = session?.status === 'ACTIVE' ? session : undefined;
+  const done = new Set(progress?.completed_exercise_ids);
+  const scope = active?.topic ? items.filter((e) => e.topic === active.topic) : items;
 
-  const [isStartingSession, setIsStartingSession] = useState(false);
-  const [isClosingSession, setIsClosingSession] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const [bootstrapError, setBootstrapError] = useState('');
-  const [actionError, setActionError] = useState('');
-  const [simulationTick, setSimulationTick] = useState(0);
-  const authLoad = useRef(0);
-
-  const loadAuthenticatedData = useCallback(async (payload: AuthResponse) => {
-    const run = ++authLoad.current;
-    const [progressData, catalog, session] = await Promise.all([
-      getProgress(),
+  async function run(fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(message(err));
+      if (err instanceof ApiError && err.status === 409) poll.refresh();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function show(e: Exercise, s: Session) {
+    select(e);
+    navigate('Practice');
+    setAlternatives(undefined);
+    setItems((prev) => (prev.some((item) => item.id === e.id) ? prev : [...prev, e]));
+    try {
+      sessionStorage.setItem('cl-current-' + s.id, e.id);
+    } catch {
+      /* optional resume cursor */
+    }
+    window.scrollTo(0, 0);
+  }
+  function recommend(s: Session, rec: NextExercise) {
+    if (rec.exercise) show(rec.exercise, s);
+    else {
+      setAlternatives(rec);
+      if (!current) navigate('Exercises');
+    }
+  }
+  async function load() {
+    const [catalog, ledger, existing] = await Promise.all([
       getExercises(),
+      getProgress(),
       getActiveSession(),
     ]);
-    if (run !== authLoad.current) return;
-    setActionError('');
-    setAuth(payload);
-    setProgress(progressData);
-    setExercises(catalog);
-    setActiveSession(session);
-    window.history.replaceState(null, '', '/app');
-    setView('dashboard');
-  }, []);
-
-  const bootstrap = useCallback(async () => {
-    setBootstrapError('');
-    try {
-      let me = await getMe();
-      if (!me && startDemo) {
-        me = await login('student_demo', 'demo_password');
-      }
-      if (me) await loadAuthenticatedData(me);
-      else {
-        window.history.replaceState(null, '', '/login');
-        setView('login');
-      }
-    } catch (error) {
-      setBootstrapError(error instanceof Error ? error.message : 'Unable to load CodeLoop.');
-    }
-  }, [loadAuthenticatedData, startDemo]);
-
-  useEffect(() => { void bootstrap(); }, [bootstrap]);
-
-  const bumpSimulation = useCallback(() => setSimulationTick((tick) => tick + 1), []);
-
-  const clearAuthenticatedData = useCallback(() => {
-    authLoad.current += 1;
-    setAuth(null);
-    setProgress(EMPTY_PROGRESS);
-    setExercises([]);
-    setActiveSession(null);
-    setSelectedExerciseId(null);
-    setSessionAttempts([]);
-    setSessionRecap(null);
-    window.history.replaceState(null, '', '/login');
-    setView('login');
-  }, []);
-
-  useEffect(() => {
-    const onExpired = () => {
-      clearAuthenticatedData();
-      setActionError('Your sign-in expired. Sign in again to continue.');
-    };
-    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
-  }, [clearAuthenticatedData]);
-
-  const handleLogout = async () => {
-    setIsSigningOut(true);
-    setActionError('');
-    try {
-      await logout();
-      clearAuthenticatedData();
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to sign out. Please retry.');
-    } finally {
-      setIsSigningOut(false);
-    }
-  };
-
-  const selectExercise = (exercise: Exercise) => {
-    setExercises((catalog) => catalog.some(({ id }) => id === exercise.id)
-      ? catalog
-      : [...catalog, exercise]
-    );
-    setSelectedExerciseId(exercise.id);
-  };
-
-  const handleStartOrResumeSession = async (explicitExercise?: Exercise) => {
-    if (isStartingSession || isSigningOut) return;
-    setIsStartingSession(true);
-    setActionError('');
-    try {
-      let session = activeSession;
-      if (!session) {
-        session = await createSession();
-        setActiveSession(session);
-        setSessionAttempts([]);
-      }
-      if (explicitExercise && session.topic && explicitExercise.topic !== session.topic) {
-        setActionError('End the active session before opening an exercise from another topic.');
-        return;
-      }
-
-      let exerciseId = explicitExercise?.id ?? selectedExerciseId;
-      if (!exerciseId) {
-        if (USE_MOCK) {
-          exerciseId = pickMockStartingExercise(session, exercises, progress)?.id ?? null;
-        } else {
-          const recommendation = await getNextExercise(session.id);
-          setActiveSession({ ...session, current_difficulty: recommendation.difficulty });
-          if (recommendation.exercise) {
-            selectExercise(recommendation.exercise);
-            exerciseId = recommendation.exercise.id;
-          }
-        }
-      }
-
-      setSelectedExerciseId(exerciseId);
-      setSessionRecap(null);
-      setView('workspace');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setActiveSession(null);
-        setSelectedExerciseId(null);
-      }
-      setActionError(error instanceof Error ? error.message : 'Unable to open the practice session.');
-    } finally {
-      setIsStartingSession(false);
-    }
-  };
-
-  const handleProgressUpdate = useCallback(async (exerciseId: string, totalXp?: number) => {
-    setProgress((previous) => ({
-      ...previous,
-      total_xp: totalXp ?? previous.total_xp,
-      completed_exercise_ids: previous.completed_exercise_ids.includes(exerciseId)
-        ? previous.completed_exercise_ids
-        : [...previous.completed_exercise_ids, exerciseId],
-    }));
-    if (!USE_MOCK) {
+    setItems(catalog);
+    setProgress(ledger);
+    if (existing) {
+      setBase(existing);
+      poll.refresh(existing);
+      let saved: string | null = null;
       try {
-        setProgress(await getProgress());
+        saved = sessionStorage.getItem('cl-current-' + existing.id);
       } catch {
-        setActionError('Your completion was saved. The XP total could not be refreshed yet.');
+        /* no storage */
       }
+      const resume = catalog.find((e) => e.id === saved && (!existing.topic || e.topic === existing.topic));
+      if (resume) show(resume, existing);
+      else recommend(existing, await getNextExercise(existing.id));
+    } else if (base?.status === 'ACTIVE') {
+      select(undefined);
+      setBase(undefined);
+      navigate('Exercises');
     }
-  }, []);
-
-  const handleRecordAttempt = useCallback((entry: SessionAttemptEntry) => {
-    setSessionAttempts((previous) =>
-      previous.some(({ event_id }) => event_id === entry.event_id) ? previous : [...previous, entry]
-    );
-  }, []);
-
-  const handleDifficultyUpdate = useCallback((sessionId: string, difficulty: number) => {
-    setActiveSession((session) => session?.id === sessionId
-      ? { ...session, current_difficulty: difficulty }
-      : session);
-  }, []);
-
-  const handleEndSession = async () => {
-    if (!activeSession || isClosingSession) return;
-    setIsClosingSession(true);
-    setActionError('');
-    try {
-      const session = await closeSession(activeSession.id);
-      setSessionRecap({
-        session,
-        initialDifficulty: activeSession.initial_difficulty ?? session.current_difficulty,
-        finalDifficulty: session.current_difficulty,
-        attemptsCount: sessionAttempts.length,
-        completedInSessionCount: new Set(
-          sessionAttempts.filter((entry) => entry.attempt.outcome === AttemptOutcome.CORRECT)
-            .map((entry) => entry.exercise_id)
-        ).size,
-        sessionXpEarned: USE_MOCK
-          ? sessionAttempts.reduce((xp, entry) => xp + entry.xp_awarded, 0)
-          : 'session_xp_earned' in session ? session.session_xp_earned : null,
-        decisions: 'decisions' in session ? session.decisions : [],
-        historyStatus: USE_MOCK ? undefined : 'Loading the session history…',
-      });
-      setActiveSession(null);
-      setSelectedExerciseId(null);
-      bumpSimulation();
-      setView('recap');
-      try {
-        setProgress(await getProgress());
-      } catch {
-        setActionError('The session was closed. The XP total could not be refreshed yet.');
-      }
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to close the practice session.');
-    } finally {
-      setIsClosingSession(false);
-    }
-  };
-
-  const closedSessionId = sessionRecap?.session.id;
+  }
   useEffect(() => {
-    if (USE_MOCK || view !== 'recap' || !closedSessionId) return;
-
-    const controller = new AbortController();
-    const deadline = Date.now() + 15_000;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const events = await getSessionEvents(closedSessionId, undefined, controller.signal);
-        if (controller.signal.aborted) return;
-        setSessionRecap((recap) => recap && withEventHistory(recap, events, exercises));
-        if (Date.now() < deadline && events.some((event) =>
-          event.status === EventStatus.PENDING && !event.blocked_by_event_id
-        )) {
-          timer = setTimeout(() => { void refresh(); }, 1_000);
-        }
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setSessionRecap((recap) => recap && {
-          ...recap,
-          historyStatus: error instanceof Error ? error.message : 'Unable to load the session history.',
-        });
-      }
-    };
-    void refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [closedSessionId, exercises, recapRefresh, view]);
-
-  const handleReturnToDashboard = () => {
-    setActionError('');
-    setView('dashboard');
-  };
-
-  if (view === 'loading') {
+    void run(load);
+  }, []);
+  function start(e?: Exercise) {
+    void run(async () => {
+      if (active?.topic && e && active.topic !== e.topic)
+        throw new Error('End this session before changing topics.');
+      const s = active ?? (await createSession(e?.topic, e?.id));
+      setBase(s);
+      if (e) show(e, s);
+      else recommend(s, await getNextExercise(s.id));
+    });
+  }
+  function go(p: Page) {
+    setError('');
+    setNotice('');
+    if (p === 'Practice' && (!current || !active)) {
+      start();
+      return;
+    }
+    navigate(p);
+    if (p === 'Progress' || p === 'Practice') poll.refresh();
+    window.scrollTo(0, 0);
+  }
+  async function grade(result: SubmitAttemptResponse) {
+    poll.refresh();
+    if (result.attempt.outcome !== 'CORRECT') return;
+    try {
+      setProgress(await getProgress());
+    } catch {
+      setError('Your result was saved. Refresh progress to see the new XP.');
+    }
+  }
+  function choose(accept: boolean) {
+    const proposal = active?.pending_proposal;
+    if (!proposal) return;
+    void run(async () => {
+      const updated = await respond(proposal.id, accept ? 'ACCEPT' : 'DECLINE');
+      setBase(updated);
+      setAlternatives(undefined);
+      poll.refresh(updated);
+      setNotice(
+        accept && updated.current_difficulty !== proposal.new_difficulty
+          ? 'That recommendation expired. Choose another exercise.'
+          : 'Next target · Level ' + updated.current_difficulty,
+      );
+    });
+  }
+  function finish() {
+    if (!active) return;
+    end.current?.close();
+    void run(async () => {
+      const closed = await closeSession(active.id);
+      setBase(closed);
+      select(undefined);
+      navigate('Progress');
+      setAlternatives(undefined);
+      poll.refresh();
+      setProgress(await getProgress());
+    });
+  }
+  if (!progress)
     return (
-      <main className="min-h-screen bg-app-canvas flex items-center justify-center p-4">
-        {bootstrapError ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
-            <p role="alert">{bootstrapError}</p>
-            <button type="button" className="mt-3 font-medium text-indigo-700" onClick={() => void bootstrap()}>
-              Retry connection
+      <main className="shell py-10" role="status">
+        {error ? (
+          <>
+            <p>{error}</p>
+            <button className="btn mt-4" onClick={() => void run(load)}>
+              Retry
             </button>
-          </div>
+          </>
         ) : (
-          <div className="inline-flex items-center gap-2.5 text-sm text-slate-600">
-            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" aria-hidden="true" />
-            <span>Loading CodeLoop...</span>
-          </div>
+          'Loading your exercises…'
         )}
       </main>
     );
-  }
-
+  const path = { items: scope, done, open: start, busy };
+  const proposal = <Proposal proposal={active?.pending_proposal} choose={choose} busy={busy} />;
+  const choices =
+    alternatives && !active?.pending_proposal && active ? (
+      <div className="surface my-4 space-y-3 p-5">
+        <h2 className="font-semibold">
+          {alternatives.reason_code === 'CURRENT_ONLY'
+            ? 'Finish this exercise or choose a review.'
+            : alternatives.alternatives.length
+              ? 'Level ' + alternatives.difficulty + ' complete'
+              : 'All available exercises complete'}
+        </h2>
+        <p className="text-sm text-muted">
+          Review a solved exercise without earning extra XP
+          {alternatives.alternatives.length ? ' or choose another level.' : '.'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {alternatives.alternatives.map((e) => (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              key={e.id}
+              onClick={() =>
+                void run(async () => {
+                  const updated = await chooseLevel(active.id, e.difficulty);
+                  setBase(updated);
+                  poll.refresh(updated);
+                  show(e, updated);
+                })
+              }
+            >
+              Level {e.difficulty} · {title(e)}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={busy}
+            className="btn"
+            onClick={() => {
+              setAlternatives(undefined);
+              go('Exercises');
+            }}
+          >
+            Browse exercises
+          </button>
+        </div>
+      </div>
+    ) : null;
   return (
     <>
-      {actionError && (
-        <div role="alert" className="fixed bottom-14 left-4 right-4 z-40 mx-auto flex max-w-lg items-center gap-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm">
-          <span className="flex-1">{actionError}</span>
-          <button type="button" className="font-medium" onClick={() => setActionError('')}>Dismiss</button>
+      <Navigation
+        username={username}
+        busy={busy}
+        page={page}
+        xp={progress.total_xp}
+        go={go}
+        signOut={() => void run(signOut)}
+      />
+      <main className="shell pb-16">
+        <div className="flex min-h-17 items-center justify-between gap-3 text-sm text-muted sm:min-h-22">
+          <div className="flex items-center gap-2">
+            <button disabled={busy} onClick={() => go('Exercises')} className="sub capitalize">
+              <Layers className="size-4 max-sm:hidden" />
+              {topicName(
+                active?.topic ||
+                  current?.topic ||
+                  (items.length && items.every((e) => e.topic === items[0].topic)
+                    ? items[0].topic
+                    : undefined),
+              )}
+            </button>
+            <span aria-hidden>›</span>
+            {current && page === 'Practice'
+              ? 'Exercise ' + String(scope.findIndex((e) => e.id === current.id) + 1).padStart(2, '0')
+              : page}
+          </div>
+          {active ? (
+            <button className="sub" disabled={busy} onClick={() => end.current?.showModal()}>
+              <LogOut className="size-4 max-sm:hidden" />
+              End session
+            </button>
+          ) : (
+            <button className="sub text-mint" disabled={busy || !items.length} onClick={() => start()}>
+              Start session
+            </button>
+          )}
         </div>
-      )}
-
-      {view === 'login' && <LoginView onAuthenticated={loadAuthenticatedData} />}
-
-      {view === 'dashboard' && (
-        <DashboardView
-          user={auth?.user ?? null}
-          profile={auth?.profile ?? null}
-          progress={progress}
-          catalog={exercises}
-          activeSession={activeSession}
-          onStartSession={() => void handleStartOrResumeSession()}
-          onOpenExercise={(exercise) => void handleStartOrResumeSession(exercise)}
-          onLogout={() => void handleLogout()}
-          isStartingSession={isStartingSession}
-          isSigningOut={isSigningOut}
-        />
-      )}
-
-      {view === 'workspace' && activeSession && (
-        <SessionWorkspace
-          key={activeSession.id}
-          session={activeSession}
-          exercises={exercises}
-          initialExerciseId={selectedExerciseId}
-          progress={progress}
-          onExerciseChange={selectExercise}
-          onProgressUpdate={handleProgressUpdate}
-          onDifficultyUpdate={handleDifficultyUpdate}
-          onRecordAttempt={handleRecordAttempt}
-          onEndSession={() => void handleEndSession()}
-          onBackToDashboard={handleReturnToDashboard}
-          onSimulationTick={bumpSimulation}
-          isClosingSession={isClosingSession}
-        />
-      )}
-
-      {view === 'recap' && (
-        <SessionRecapView
-          recap={sessionRecap}
-          cumulativeXp={progress.total_xp}
-          onReturnToDashboard={handleReturnToDashboard}
-          onStartNewSession={() => void handleStartOrResumeSession()}
-          onRefreshHistory={() => setRecapRefresh((refresh) => refresh + 1)}
-          isStartingSession={isStartingSession || isClosingSession}
-        />
-      )}
-
-      {USE_MOCK && view !== 'login' && (
-        <DevSimulationBar activeSessionId={activeSession?.id ?? null} refreshTrigger={simulationTick} />
-      )}
+        {error && (
+          <div
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-900 bg-rose-950/30 p-3 text-sm text-rose-200"
+            role="alert"
+          >
+            {error}
+            <button className="sub" onClick={() => void run(load)}>
+              Refresh
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="mb-4 flex flex-wrap items-center gap-3 text-mint">
+            {notice}
+            {active && current && active.current_difficulty !== current.difficulty && (
+              <button
+                className="btn"
+                onClick={() =>
+                  void run(async () => recommend(active, await getNextExercise(active.id, current.id)))
+                }
+              >
+                Open recommended exercise
+              </button>
+            )}
+          </div>
+        )}
+        {session && (poll.status === 'failed' || poll.status === 'timeout') && (
+          <div role="status" className="mb-4 space-x-3 text-sm text-orange-200">
+            Tutor updates are delayed. Saved answers are safe.{' '}
+            <button className="sub underline" onClick={() => poll.refresh()}>
+              Check again
+            </button>
+          </div>
+        )}
+        {session && poll.status === 'pending' && (
+          <p className="mb-4 text-sm text-muted" role="status">
+            Updating tutor suggestions… You can keep practising.
+          </p>
+        )}
+        {current && active && (
+          <div hidden={page !== 'Practice'}>
+            <div className="columns">
+              <div className="min-w-0 pt-1">
+                <ExercisePanel key={current.id} e={current} completed={done.has(current.id)} />
+                <AnswerForm
+                  key={active.id + current.id}
+                  sessionId={active.id}
+                  exercise={current}
+                  busy={busy || page !== 'Practice'}
+                  events={poll.events}
+                  run={run}
+                  refresh={poll.refresh}
+                  onGrade={grade}
+                  pendingChoice={!!active.pending_proposal || !!alternatives}
+                  onNext={() =>
+                    void run(async () => recommend(active, await getNextExercise(active.id, current.id)))
+                  }
+                >
+                  {proposal}
+                  {choices}
+                </AnswerForm>
+              </div>
+              <Path {...path} current={current.id} />
+            </div>
+          </div>
+        )}
+        {page === 'Exercises' && (
+          <>
+            {proposal}
+            {choices}
+            <Library {...path} items={items} />
+          </>
+        )}
+        {page === 'Progress' && (
+          <Progress {...path} session={session} events={poll.events}>
+            {proposal}
+            {choices}
+            <button className="btn primary" disabled={busy || !items.length} onClick={() => go('Practice')}>
+              {active ? 'Resume practice' : 'New session'}
+            </button>
+          </Progress>
+        )}
+      </main>
+      <dialog
+        ref={end}
+        aria-label="Confirm end session"
+        className="surface m-auto w-[92%] max-w-md space-y-5 p-6 text-ink"
+      >
+        <h2 className="text-lg font-bold">End this session?</h2>
+        <p className="text-muted">
+          Your XP and completed exercises carry over. Unanswered suggestions expire.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button className="btn" onClick={() => end.current?.close()}>
+            Keep practising
+          </button>
+          <button className="btn primary" onClick={finish}>
+            End session
+          </button>
+        </div>
+      </dialog>
     </>
   );
 }

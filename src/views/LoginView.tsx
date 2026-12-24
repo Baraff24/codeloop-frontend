@@ -41,31 +41,31 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 bg-dot-grid flex flex-col">
+    <div className="min-h-screen bg-canvas bg-dot-grid flex flex-col">
       <PublicHeader />
 
       <main className="flex-1 flex items-center justify-center px-4 py-12 pb-24">
         <div className="w-full max-w-md space-y-6">
           <div className="space-y-2 text-center">
-            <div className="inline-flex items-center justify-center bg-indigo-600 text-white p-2.5 rounded-xl shadow-sm shadow-indigo-600/25 mb-1">
+            <div className="inline-flex items-center justify-center bg-mint text-[#08231b] p-2.5 rounded-xl shadow-sm shadow-violet-400/25 mb-1">
               <Code2 className="w-5 h-5" aria-hidden="true" />
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 text-balance">
+            <h1 className="text-2xl font-semibold tracking-tight text-ink text-balance">
               Sign in to CodeLoop
             </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
+            <p className="text-sm leading-relaxed text-muted">
               Practice Python fundamentals with deterministic grading, rule-based hints, and non-punitive progress tracking.
             </p>
           </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-6 sm:p-7 space-y-5">
+          <div className="bg-panel border border-line rounded-2xl shadow-sm p-6 sm:p-7 space-y-5">
             {USE_MOCK && (
-              <div className="space-y-3 pb-5 border-b border-slate-200/80">
+              <div className="space-y-3 pb-5 border-b border-line">
                 <button
                   type="button"
                   onClick={handleDemoSignIn}
                   disabled={isLoading}
-                  className="group w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
+                  className="group w-full inline-flex items-center justify-center gap-2 rounded-lg bg-mint px-4 py-2.5 text-sm font-medium text-[#08231b] shadow-sm shadow-violet-400/20 hover:bg-emerald-200 active:scale-[0.99] disabled:opacity-50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                 >
                   {isLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -76,10 +76,10 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                     />
                   )}
                   <span>
-                    Sign in as Demo Student (<code className="font-mono text-indigo-100">student_demo</code>)
+                    Sign in as Demo Student (<code className="font-mono text-[#08231b]">student_demo</code>)
                   </span>
                 </button>
-                <p className="text-xs text-slate-500 text-center">
+                <p className="text-xs text-muted text-center">
                   Runs against the local in-memory adaptive simulation engine.
                 </p>
               </div>
@@ -89,7 +89,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
               <div className="space-y-1.5">
                 <label
                   htmlFor="login-identifier"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-muted"
                 >
                   {USE_MOCK ? 'Username' : 'Email address'}
                 </label>
@@ -105,14 +105,14 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   onChange={(event) => setIdentifier(event.target.value)}
                   disabled={isLoading}
                   placeholder={USE_MOCK ? 'student_demo' : undefined}
-                  className="block w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                  className="block w-full rounded-lg border border-line bg-panel px-3.5 py-2.5 text-sm text-ink placeholder:text-muted shadow-xs focus:outline-none focus:border-mint focus:ring-2 focus:ring-mint/20 transition-all"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="login-password"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-muted"
                 >
                   Password
                 </label>
@@ -126,14 +126,14 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isLoading}
                   placeholder="Enter your password"
-                  className="block w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                  className="block w-full rounded-lg border border-line bg-panel px-3.5 py-2.5 text-sm text-ink placeholder:text-muted shadow-xs focus:outline-none focus:border-mint focus:ring-2 focus:ring-mint/20 transition-all"
                 />
               </div>
 
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-200 border-l-4 border-l-rose-500 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+                  className="rounded-lg border border-rose-800 border-l-4 border-l-rose-500 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200"
                 >
                   {error}
                 </div>
@@ -142,10 +142,10 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
               <button
                 type="submit"
                 disabled={isLoading}
-                className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium active:scale-[0.99] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 ${
+                className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium active:scale-[0.99] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:opacity-50 ${
                   USE_MOCK
-                    ? 'border border-slate-200 bg-white text-slate-800 shadow-xs hover:bg-slate-50 hover:border-slate-300'
-                    : 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700'
+                    ? 'border border-line bg-panel text-ink shadow-xs hover:bg-canvas hover:border-line'
+                    : 'bg-mint text-[#08231b] shadow-sm shadow-violet-400/20 hover:bg-emerald-200'
                 }`}
               >
                 <Lock className="w-4 h-4" aria-hidden="true" />
@@ -153,9 +153,9 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
               </button>
             </form>
             {USE_MOCK ? null : (
-              <p className="border-t border-slate-200 pt-4 text-center text-sm text-slate-600">
+              <p className="border-t border-line pt-4 text-center text-sm text-muted">
                 New to CodeLoop?{' '}
-                <a href="/register" className="rounded font-semibold text-indigo-700 hover:text-indigo-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600">
+                <a href="/register" className="rounded font-semibold text-mint hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-400">
                   Create an account
                 </a>
               </p>

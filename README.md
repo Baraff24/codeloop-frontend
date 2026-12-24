@@ -26,6 +26,14 @@ npm run preview
 
 Vite preview uses the same API proxy as the development server. For production, the backend's Caddy service serves this `dist/` directory and forwards `/api/v1/` to Django on the same HTTPS origin. In the backend's `.env`, set `CODELOOP_FRONTEND_DIST` to the absolute path of `dist/` if the repositories have different parent directories. Add the public hostname to Django's allowed hosts.
 
-## Offline demo
+## Development simulator
 
-Set `VITE_USE_MOCK=true` in `.env.local` and restart Vite to enable the in-memory simulation and its demo sign-in button.
+Set `VITE_USE_MOCK=true` in `.env.local` and restart Vite to enable the in-memory simulation and its demo sign-in button. The account menu contains demo timing controls.
+
+## Practice UI and level consent
+
+The Tailwind theme covers authentication, practice, the library and progress. Select a catalogue entry to start at that exercise's level or start an untargeted session using the profile level. The server grades every real attempt. Use the letter keys and Enter on quizzes, or Ctrl/Command + Enter for guided completions. A learner may decline a level suggestion without losing earned XP.
+
+Run npm test for API and simulator checks. Run npm run build for a production bundle. The simulator is excluded from production even if a development env file enables it.
+
+The test fixture in src/services/catalog.demo.json comes from a seeded Django database via python app/manage.py export_demo. Regenerate it only from the public demo seed, never from learner records. Use the matching backend branch and its migrations before switching off the simulator.

@@ -1,8 +1,15 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-canvas: #0d1016;
+  --color-panel: #151922;
+  --color-line: #2a303d;
+  --color-ink: #f0f3f9;
+  --color-muted: #afbacf;
+  --color-mint: #60ebbe;
+  --color-gold: #ffcc72;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
@@ -19,37 +26,19 @@
   }
 
   button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]),
+  [role='button']:not([aria-disabled='true']),
   select:not(:disabled),
-  label:has(input[type="radio"]:not(:disabled)),
-  input[type="radio"]:not(:disabled) {
+  label:has(input[type='radio']:not(:disabled)),
+  input[type='radio']:not(:disabled) {
     cursor: pointer;
   }
 
   button:disabled,
-  [role="button"][aria-disabled="true"],
+  [role='button'][aria-disabled='true'],
   select:disabled,
-  label:has(input[type="radio"]:disabled) {
+  label:has(input[type='radio']:disabled) {
     cursor: not-allowed;
   }
-}
-
-/* Subtle cool-neutral atmospheric indigo radial glow (~6% opacity) */
-.bg-app-canvas {
-  background-color: #f8fafc;
-  background-image: radial-gradient(
-    ellipse 80% 45% at 50% -10%,
-    rgba(79, 70, 229, 0.065),
-    transparent 70%
-  );
-}
-
-/* Architectural faint dot-grid surface for login & hero backdrops */
-.bg-dot-grid {
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(79, 70, 229, 0.075), transparent 65%),
-    radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -60,5 +49,60 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  :focus-visible {
+    outline: 2px solid #bca3ff;
+    outline-offset: 3px;
+  }
+  button:disabled {
+    opacity: 0.55;
+  }
+  dialog::backdrop {
+    background: #02040bbb;
+    backdrop-filter: blur(4px);
+  }
+  svg {
+    flex-shrink: 0;
+  }
+}
+@layer components {
+  .shell {
+    @apply mx-auto w-[92%] max-w-[1190px];
+  }
+  .columns {
+    @apply grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_346px] xl:gap-16;
+  }
+  .surface {
+    @apply rounded-2xl border border-line bg-panel;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#353d4b] bg-[#191e28] px-3 text-sm font-semibold transition-colors enabled:hover:bg-[#262f3e] sm:px-5;
+  }
+  .primary {
+    @apply border-transparent bg-mint text-[#08231b] enabled:hover:bg-emerald-200;
+  }
+  .sub {
+    @apply inline-flex items-center gap-2 text-sm font-medium text-muted hover:text-mint;
+  }
+  .headline {
+    @apply text-3xl font-bold tracking-[-.045em] sm:text-[2.55rem] sm:leading-tight;
+  }
+  .bg-dot-grid {
+    background-image: radial-gradient(#93a4c218 1px, transparent 1px);
+    background-size: 25px 25px;
+  }
+  .step:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    left: 21px;
+    top: -10px;
+    height: 18px;
+    width: 1px;
+    background: #364353;
   }
 }
