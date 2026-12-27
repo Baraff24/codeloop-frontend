@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Brand } from './PublicHeader';
+import { Odometer } from './Effects';
 import { XP } from './Path';
 import { ChevronDown, Code2, Layers, TrendingUp } from './Icons';
 import { LATENCY_MODES, type LatencyModeKey } from '../types';
@@ -53,7 +54,7 @@ export function Navigation({
           </nav>
           <div className="ml-auto flex items-center gap-3 sm:gap-5">
             <button disabled={busy} onClick={() => go('Progress')}>
-              <XP value={xp} />
+              <XP value={<Odometer value={xp} />} />
             </button>
             <button
               className="sub border-l border-line pl-3 sm:pl-5"

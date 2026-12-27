@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Kind, Level, Path, XP, title, topicName, type PathProps } from '../components/Path';
+import { Glide } from '../components/Effects';
 import { CheckCircle2 } from '../components/Icons';
 import type { Session, LearningEventDetail, AdaptationDecision } from '../types';
 
@@ -45,7 +46,7 @@ export function Library({ items, open, busy, done }: PathProps) {
   return (
     <section>
       <h1 className="headline">Exercise library</h1>
-      <div className="my-6 flex flex-wrap gap-2">
+      <div className="relative my-6 flex flex-wrap gap-2">
         {topics.length > 1 && (
           <select
             value={topic}
@@ -66,11 +67,12 @@ export function Library({ items, open, busy, done }: PathProps) {
             key={f}
             onClick={() => setFilter(f)}
             aria-pressed={filter === f}
-            className="btn aria-pressed:border-mint/50 aria-pressed:bg-mint/10 aria-pressed:text-mint"
+            className="btn aria-pressed:text-mint"
           >
             {f}
           </button>
         ))}
+        <Glide on={filter} />
       </div>
       <div className="surface divide-y divide-line overflow-hidden">
         {shown.map((e) => (

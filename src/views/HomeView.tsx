@@ -1,4 +1,5 @@
 import { ArrowRight, Award, CheckCircle2, Code2, Lightbulb } from '../components/Icons.tsx';
+import { Decode } from '../components/Effects.tsx';
 import PublicHeader from '../components/PublicHeader.tsx';
 import { highlightPythonLine } from '../utils/codeFormat.tsx';
 
@@ -31,7 +32,7 @@ export default function HomeView({ demo }: { demo: boolean }) {
         <section className="grid items-center gap-10 lg:grid-cols-[1fr_1.1fr] lg:gap-16" aria-labelledby="home-heading">
           <div className="max-w-xl">
             <h1 id="home-heading" className="text-4xl font-semibold leading-[1.07] tracking-tight text-ink sm:text-6xl">
-              Build confidence<br className="hidden sm:block" /> <span className="text-mint">in Python.</span>
+              Build confidence<br className="hidden sm:block" /> <span className="text-mint"><Decode text="in Python." /></span>
             </h1>
             <p className="mt-5 max-w-md text-base leading-relaxed text-muted sm:text-lg">
               Work through short exercises with instant feedback. Choose when to take on a harder challenge or revisit a concept.

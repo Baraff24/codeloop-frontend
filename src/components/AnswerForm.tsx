@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import { generateUuid } from '../utils/codeFormat';
 import { ApiError, submitAttempt, createTelemetryEvent } from '../services/api';
 import type { Exercise, LearningEventDetail, SubmitAttemptResponse } from '../types';
+import { Glide } from './Effects';
 import { Lightbulb, RefreshCw } from './Icons';
 
 type Draft = { answer: string; key: string; result?: SubmitAttemptResponse; error?: string };
@@ -142,7 +143,7 @@ export default function AnswerForm({
         {quiz ? (
           <div
             className={
-              'grid gap-3 ' +
+              'relative grid gap-3 ' +
               (e.options?.every((o) => o.label.length <= 10) && e.options.length === 3
                 ? 'sm:grid-cols-3'
                 : '')
@@ -151,7 +152,7 @@ export default function AnswerForm({
             {e.options?.map((o, i) => (
               <label
                 key={o.id}
-                className="flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-[#333947] bg-panel px-4 py-3 font-mono hover:border-slate-500 has-checked:border-mint has-checked:bg-[#152b29] has-checked:text-mint has-focus-visible:outline-2 has-focus-visible:outline-violet-300"
+                className="flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-[#333947] bg-panel px-4 py-3 font-mono hover:border-slate-500 has-checked:text-mint has-focus-visible:outline-2 has-focus-visible:outline-violet-300"
               >
                 <input
                   id={'answer-' + o.id}
@@ -162,12 +163,13 @@ export default function AnswerForm({
                   checked={draft.answer === o.id}
                   onChange={() => edit(o.id)}
                 />
-                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-[#394050] bg-[#222835] text-sm text-muted peer-checked:bg-mint peer-checked:text-canvas">
+                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-[#394050] bg-[#222835] text-sm text-muted peer-checked:animate-hop peer-checked:bg-mint peer-checked:text-canvas">
                   {String.fromCharCode(i + 65)}
                 </span>
                 <span className="break-all whitespace-pre-wrap">{o.label}</span>
               </label>
             ))}
+            <Glide on={draft.answer} className="rounded-xl border-mint" />
           </div>
         ) : (
           <textarea

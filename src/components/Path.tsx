@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { landscape } from '../utils/landscape';
 import type { Exercise } from '../types';
 import { CheckCircle2, ChevronDown, Code2, ListChecks } from './Icons';
@@ -41,7 +41,7 @@ export function Kind({ e }: { e: Exercise }) {
     </span>
   );
 }
-export function XP({ value }: { value: string | number }) {
+export function XP({ value }: { value: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-gold">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

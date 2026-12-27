@@ -28,6 +28,7 @@ import { useEventPolling } from './hooks/useEventPolling';
 import { Navigation, type Page } from './components/Navigation';
 import { Path, topicName, title } from './components/Path';
 import { Layers, LogOut } from './components/Icons';
+import { Skeleton } from './components/Effects';
 import ExercisePanel from './components/ExercisePanel';
 import AnswerForm from './components/AnswerForm';
 import { Library, Progress, Proposal } from './views/SessionWorkspace';
@@ -258,18 +259,19 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
     });
   }
   if (!progress)
-    return (
-      <main className="shell py-10" role="status">
-        {error ? (
-          <>
-            <p>{error}</p>
-            <button className="btn mt-4" onClick={() => void run(load)}>
-              Retry
-            </button>
-          </>
-        ) : (
-          'Loading your exercises…'
-        )}
+    return error ? (
+      <main className="shell py-10" role="alert">
+        <p>{error}</p>
+        <button className="btn mt-4" onClick={() => void run(load)}>
+          Retry
+        </button>
+      </main>
+    ) : (
+      <main>
+        <p className="sr-only" role="status">
+          Loading your exercises…
+        </p>
+        <Skeleton />
       </main>
     );
   const path = { items: scope, done, open: start, busy };
@@ -323,6 +325,9 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
     ) : null;
   return (
     <>
+      <div className="handoff" onAnimationEnd={(ev) => (ev.currentTarget.hidden = true)}>
+        <Skeleton />
+      </div>
       <Navigation
         username={username}
         busy={busy}

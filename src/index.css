@@ -10,6 +10,16 @@
   --color-gold: #ffcc72;
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --animate-hop: hop 0.38s ease-out;
+
+  @keyframes hop {
+    35% {
+      transform: translateY(-7px) scale(1.06);
+    }
+    70% {
+      transform: translateY(1px) scale(0.97);
+    }
+  }
 }
 
 @layer base {
@@ -104,5 +114,44 @@
     height: 18px;
     width: 1px;
     background: #364353;
+  }
+  .odometer-digit {
+    @apply absolute inset-x-0 top-0;
+    transform: translateY(calc(var(--digit) * -10%));
+    transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+    @starting-style {
+      transform: none;
+    }
+  }
+  .glide {
+    @apply pointer-events-none absolute rounded-lg border border-mint/50 bg-mint/10;
+    transition: 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition-property: top, right, bottom, left;
+    transition-duration: 0.25s, 0.45s, 0.45s, 0.25s;
+  }
+  .glide[data-forward='true'] {
+    transition-duration: 0.45s, 0.25s, 0.25s, 0.45s;
+  }
+  .skeleton {
+    border-radius: 0.5rem;
+    background: linear-gradient(90deg, #1b202b 40%, #2f3747 50%, #1b202b 60%) fixed;
+    background-size: 300% 100%;
+    animation: sweep 1.4s linear infinite;
+  }
+  /* The last shimmer wipes the skeleton away and uncovers the loaded page. */
+  .handoff {
+    @apply pointer-events-none fixed inset-0 z-10 overflow-hidden bg-canvas;
+    mask: linear-gradient(90deg, transparent 35%, #000 65%) 0 0 / 300% 100%;
+    animation: sweep 0.7s ease-in-out both;
+  }
+}
+@keyframes sweep {
+  from {
+    background-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+    mask-position: 0 0;
   }
 }
