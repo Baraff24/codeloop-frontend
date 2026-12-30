@@ -39,9 +39,9 @@ export default function HomeView({ demo }: { demo: boolean }) {
             </p>
             <a
               href={demo ? '/login' : '/register'}
-              className="mt-7 inline-flex items-center justify-center gap-2.5 rounded-lg bg-mint px-5 py-3 text-sm font-semibold text-[#08231b] shadow-sm shadow-violet-400/20 hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="btn primary mt-7"
             >
-              {demo ? 'Try the demo' : 'Create an account'}
+              <span>{demo ? 'Try the demo' : 'Create an account'}</span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
           </div>

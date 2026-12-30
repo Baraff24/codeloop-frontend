@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Kind, Level, Path, XP, title, topicName, type PathProps } from '../components/Path';
+import { Kind, kindName, Level, Path, XP, title, topicName, type PathProps } from '../components/Path';
 import { Glide } from '../components/Effects';
-import { CheckCircle2 } from '../components/Icons';
-import type { Session, LearningEventDetail, AdaptationDecision } from '../types';
+import { ArrowRight, CheckCircle2 } from '../components/Icons';
+import { tally } from '../utils/progress';
+import type { Exercise, Session, LearningEventDetail, AdaptationDecision } from '../types';
 
 export function Proposal({
   proposal: p,
@@ -23,7 +24,7 @@ export function Proposal({
       <p className="text-sm leading-6 text-slate-200">{p.reason} Your current exercise stays open.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn primary" disabled={busy} onClick={() => choose(true)}>
-          Switch to level {p.new_difficulty}
+          <span>Switch to level {p.new_difficulty}</span>
         </button>
         <button type="button" className="btn" disabled={busy} onClick={() => choose(false)}>
           Stay at level {p.previous_difficulty}
@@ -32,7 +33,44 @@ export function Proposal({
     </section>
   );
 }
-export function Library({ items, open, busy, done }: PathProps) {
+export function StartCard({
+  resume,
+  solved,
+  busy,
+  go,
+}: {
+  resume?: Exercise;
+  solved: boolean;
+  busy: boolean;
+  go: () => void;
+}) {
+  return (
+    <section
+      aria-labelledby="start-heading"
+      className="mt-6 flex flex-col gap-4 rounded-2xl border border-mint/35 bg-[#13221f] p-5 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div>
+        <h2 id="start-heading" className="text-lg font-bold">
+          {solved ? 'All exercises solved' : resume ? 'Continue: ' + title(resume) : 'Ready to practise?'}
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          {solved
+            ? 'Pick any exercise below to review it. Reviews do not earn extra XP.'
+            : resume
+              ? `Level ${resume.difficulty} · ${kindName(resume)}`
+              : 'We pick an exercise at your level.'}
+        </p>
+      </div>
+      {!solved && (
+        <button className="btn primary" disabled={busy} onClick={go}>
+          <span>{resume ? 'Continue' : 'Start practising'}</span>
+          <ArrowRight className="size-4" aria-hidden />
+        </button>
+      )}
+    </section>
+  );
+}
+export function Library({ items, open, busy, done, children }: PathProps & { children?: React.ReactNode }) {
   const [filter, setFilter] = useState('All'),
     [topic, setTopic] = useState('');
   const topics = [...new Set(items.map((e) => e.topic))];
@@ -46,6 +84,7 @@ export function Library({ items, open, busy, done }: PathProps) {
   return (
     <section>
       <h1 className="headline">Exercise library</h1>
+      {children}
       <div className="relative my-6 flex flex-wrap gap-2">
         {topics.length > 1 && (
           <select
@@ -110,6 +149,76 @@ export function Library({ items, open, busy, done }: PathProps) {
     </section>
   );
 }
+function Bar({ solved, total }: { solved: number; total: number }) {
+  return (
+    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#303847]" aria-hidden="true">
+      <div className="h-full rounded-full bg-mint" style={{ width: `${(100 * solved) / total}%` }} />
+    </div>
+  );
+}
+function Overview({ items, done }: { items: Exercise[]; done: Set<string> }) {
+  const levels = tally(items, done, (e) => e.difficulty).sort((a, b) => a.name - b.name);
+  const skills = tally(items, done, (e) => e.skill);
+  const solved = items.filter((e) => done.has(e.id)).length;
+  const goal = levels.find((l) => l.solved < l.total);
+  const left = goal ? goal.total - goal.solved : 0;
+  return (
+    <div className="my-6 grid gap-4 sm:grid-cols-2">
+      <section className="surface space-y-3 p-5 sm:col-span-2" aria-label="Summary">
+        <p className="text-sm text-muted">
+          <strong className="text-3xl text-ink">{solved}</strong> of {items.length} exercises solved
+        </p>
+        <Bar solved={solved} total={items.length} />
+        <p className="text-sm text-muted">
+          {goal ? (
+            <>
+              Next goal: <strong className="text-mint">finish level {goal.name}</strong>, {left}{' '}
+              {left === 1 ? 'exercise' : 'exercises'} left.
+            </>
+          ) : (
+            'You have solved every exercise.'
+          )}
+        </p>
+      </section>
+      <section className="surface p-5">
+        <h2 className="mb-4 text-lg font-semibold">Levels</h2>
+        <ul className="space-y-3">
+          {levels.map((l) => (
+            <li key={l.name} className="flex items-center gap-4">
+              <Level n={l.name} />
+              <Bar {...l} />
+              <span className="text-sm text-muted">
+                {l.solved} / {l.total}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {skills.length > 0 && (
+        <section className="surface p-5">
+          <h2 className="mb-4 text-lg font-semibold">Skills</h2>
+          <ul className="flex flex-wrap gap-2">
+            {skills.map((s) => (
+              <li
+                key={s.name}
+                className={
+                  'rounded-full border px-3 py-1.5 text-sm capitalize ' +
+                  (s.solved === s.total
+                    ? 'border-mint bg-mint font-semibold text-[#08231b]'
+                    : s.solved
+                      ? 'border-mint/40'
+                      : 'border-line text-muted')
+                }
+              >
+                {topicName(s.name)} {s.solved}/{s.total}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
 export function Progress({
   session,
   events,
@@ -128,9 +237,12 @@ export function Progress({
     <div className="columns">
       <section>
         <h1 className="headline">{session?.status === 'CLOSED' ? 'Session complete' : 'Your progress'}</h1>
+        {path.items.length > 0 && <Overview items={path.items} done={path.done} />}
         {session ? (
           <>
-            <dl className="my-6 flex flex-wrap gap-6">
+            <h2 className="text-lg font-semibold">This session</h2>
+            <p className="text-sm text-muted">Target level {session.current_difficulty}</p>
+            <dl className="mt-3 mb-6 flex flex-wrap gap-6">
               {stats.map(
                 ([label, value]) =>
                   value !== undefined && (
@@ -141,9 +253,6 @@ export function Progress({
                   ),
               )}
             </dl>
-            <p className="mb-5 text-sm text-muted">
-              Target level {session.current_difficulty} · {path.done.size} exercises completed overall
-            </p>
           </>
         ) : (
           <p className="my-5 text-muted">Choose an exercise to start your session.</p>

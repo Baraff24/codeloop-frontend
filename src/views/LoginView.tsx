@@ -65,7 +65,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                   type="button"
                   onClick={handleDemoSignIn}
                   disabled={isLoading}
-                  className="group w-full inline-flex items-center justify-center gap-2 rounded-lg bg-mint px-4 py-2.5 text-sm font-medium text-[#08231b] shadow-sm shadow-violet-400/20 hover:bg-emerald-200 active:scale-[0.99] disabled:opacity-50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
+                  className="btn primary group w-full"
                 >
                   {isLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -142,11 +142,7 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
               <button
                 type="submit"
                 disabled={isLoading}
-                className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium active:scale-[0.99] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:opacity-50 ${
-                  USE_MOCK
-                    ? 'border border-line bg-panel text-ink shadow-xs hover:bg-canvas hover:border-line'
-                    : 'bg-mint text-[#08231b] shadow-sm shadow-violet-400/20 hover:bg-emerald-200'
-                }`}
+                className={'btn w-full ' + (USE_MOCK ? '' : 'primary')}
               >
                 <Lock className="w-4 h-4" aria-hidden="true" />
                 <span>Sign in with credentials</span>

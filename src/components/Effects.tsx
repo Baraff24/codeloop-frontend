@@ -41,7 +41,7 @@ export function Odometer({ value }: { value: number }) {
           {/* Sets the width: digits are not equally wide in this font. */}
           <span className="opacity-0">{d}</span>
           <span className="odometer-digit" style={{ '--digit': d } as React.CSSProperties}>
-            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+            {[...'0123456789'].map((n) => (
               <span key={n} className="block">
                 {n}
               </span>
@@ -77,6 +77,33 @@ export function Glide({ on, className = '' }: { on: string; className?: string }
   return <span ref={ref} className={'glide ' + className} aria-hidden="true" />;
 }
 
+const REACH = 24;
+
+/** Every green button leans towards a nearby mouse; its label leans a little further (see index.css). */
+export function startMagnets() {
+  function lean(ev: PointerEvent) {
+    const over = ev.target instanceof Element && ev.target.closest('a, button, input, select, textarea, label');
+    const modal = document.querySelector('dialog[open]');
+    for (const el of document.querySelectorAll<HTMLElement>('.primary')) {
+      const box = el.getBoundingClientRect();
+      const x = (ev.clientX - box.left - box.width / 2) / (box.width / 2 + REACH);
+      const y = (ev.clientY - box.top - box.height / 2) / (box.height / 2 + REACH);
+      const near =
+        ev.type === 'pointermove' &&
+        ev.pointerType === 'mouse' &&
+        Math.max(Math.abs(x), Math.abs(y)) < 1 &&
+        // Never slide under a pointer that is aiming at the control next to it.
+        (!over || over === el) &&
+        (!modal || modal.contains(el)) &&
+        !el.matches(':disabled');
+      el.style.setProperty('--x', near ? `${x * 12}px` : '0px');
+      el.style.setProperty('--y', near ? `${y * 6}px` : '0px');
+    }
+  }
+  window.addEventListener('pointermove', lean);
+  document.documentElement.addEventListener('pointerleave', lean);
+}
+
 /** Outline of the exercise library, shown while it loads. */
 export function Skeleton() {
   return (
@@ -87,6 +114,7 @@ export function Skeleton() {
           <div className="skeleton h-5 w-44" />
         </div>
         <div className="skeleton h-9 w-64 sm:h-12" />
+        <div className="skeleton mt-6 h-38 sm:h-23" />
         <div className="my-6 flex flex-wrap gap-2">
           {[0, 1, 2, 3, 4].map((n) => (
             <div key={n} className="skeleton h-11 w-20 sm:w-24" />

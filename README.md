@@ -32,7 +32,7 @@ Set `VITE_USE_MOCK=true` in `.env.local` and restart Vite to enable the in-memor
 
 ## Practice UI and level consent
 
-The Tailwind theme covers authentication, practice, the library and progress. Select a catalogue entry to start at that exercise's level or start an untargeted session using the profile level. The server grades every real attempt. Use the letter keys and Enter on quizzes, or Ctrl/Command + Enter for guided completions. A learner may decline a level suggestion without losing earned XP.
+The Tailwind theme covers authentication, practice, the library and progress. Select a catalogue entry to start at that exercise's level or start an untargeted session using the profile level. The server grades every real attempt. Use the letter keys and Enter on quizzes, or type in the gap and press Enter on guided completions. A learner may decline a level suggestion without losing earned XP.
 
 Run npm test for API and simulator checks. Run npm run build for a production bundle. The simulator is excluded from production even if a development env file enables it.
 

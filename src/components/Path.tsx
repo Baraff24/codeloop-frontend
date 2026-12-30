@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { landscape } from '../utils/landscape';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { landscape, STARS } from '../utils/landscape';
 import type { Exercise } from '../types';
 import { CheckCircle2, ChevronDown, Code2, ListChecks } from './Icons';
 export const title = (e: Exercise) => e.title.replace(/^\d+\.\s*/, '');
@@ -31,13 +31,13 @@ export function Level({ n }: { n: number }) {
     </span>
   );
 }
+export const kindName = (e: Exercise) => (e.kind === 'CODE_QUIZ' ? 'Code quiz' : 'Guided completion');
 export function Kind({ e }: { e: Exercise }) {
-  const quiz = e.kind === 'CODE_QUIZ',
-    Icon = quiz ? Code2 : ListChecks;
+  const Icon = e.kind === 'CODE_QUIZ' ? Code2 : ListChecks;
   return (
     <span className="inline-flex items-center gap-2 text-sm text-muted">
       <Icon className="size-4" aria-hidden />
-      {quiz ? 'Code quiz' : 'Guided completion'}
+      {kindName(e)}
     </span>
   );
 }
@@ -61,19 +61,35 @@ export interface PathProps {
 export function Path({ items, done, current, open, busy }: PathProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const count = items.filter((e) => done.has(e.id)).length;
+  const lit = items.length ? Math.floor((count * STARS.length) / items.length) : 0;
+  const [litBefore] = useState(lit);
+  const star = lit > litBefore && STARS[lit - 1];
   useEffect(() => {
-    if (canvas.current && items.length) landscape(canvas.current, Math.floor((count * 8) / items.length));
-  }, [count, items.length]);
+    if (canvas.current && items.length) landscape(canvas.current, lit);
+  }, [lit, items.length]);
   if (!items.length) return null;
   return (
     <aside className="surface mx-auto w-full max-w-[530px] overflow-hidden" aria-label="Exercise path">
-      <canvas
-        width={204}
-        height={80}
-        aria-hidden="true"
-        ref={canvas}
-        className="w-full bg-[#142236] [image-rendering:pixelated]"
-      />
+      <div className="relative" aria-hidden="true">
+        <canvas
+          width={204}
+          height={80}
+          ref={canvas}
+          className="w-full bg-[#142236] [image-rendering:pixelated]"
+        />
+        {star && (
+          // Hidden once done, or it would play again whenever this page is shown.
+          <svg
+            key={lit}
+            viewBox="0 0 24 24"
+            className="twinkle"
+            style={{ left: `${(star[0] + 0.5) / 2.04}%`, top: `${(star[1] + 0.5) / 0.8}%` }}
+            onAnimationEnd={(ev) => (ev.currentTarget.style.display = 'none')}
+          >
+            <path d="M12 0 14 10 24 12 14 14 12 24 10 14 0 12 10 10Z" fill="currentColor" />
+          </svg>
+        )}
+      </div>
       <div className="px-5 pt-5 pb-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold tracking-tight capitalize">

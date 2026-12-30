@@ -60,7 +60,13 @@ export function Navigation({
               className="sub border-l border-line pl-3 sm:pl-5"
               aria-label="Account options"
               disabled={busy}
-              onClick={() => account.current?.showModal()}
+              onClick={(ev) => {
+                const menu = account.current!;
+                const button = ev.currentTarget.getBoundingClientRect();
+                menu.style.top = `${button.bottom + window.scrollY + 8}px`;
+                menu.style.right = `${document.documentElement.clientWidth - button.right}px`;
+                menu.showModal();
+              }}
             >
               <span className="grid size-9 place-items-center rounded-full border border-mint/30 bg-mint/10 text-xs font-bold text-mint">
                 {username.slice(0, 2).toUpperCase()}
@@ -73,7 +79,8 @@ export function Navigation({
       <dialog
         ref={account}
         aria-label="Account"
-        className="surface m-auto w-[92%] max-w-sm space-y-5 p-6 text-ink"
+        closedby="any"
+        className="menu surface w-72 space-y-5 p-5 text-ink"
       >
         <h2 className="break-all font-semibold">{username}</h2>
         {USE_MOCK && (
