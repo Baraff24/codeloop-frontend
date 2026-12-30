@@ -20,9 +20,9 @@ export default function EmailConfirmationView({ confirmed }: { confirmed: boolea
           </p>
           <a
             href="/login"
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-mint px-4 py-2.5 text-sm font-semibold text-[#08231b] hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+            className="btn primary mt-5"
           >
-            Go to sign in
+            <span>Go to sign in</span>
             <ArrowRight className="size-4" aria-hidden="true" />
           </a>
         </section>

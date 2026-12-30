@@ -28,9 +28,9 @@ import { useEventPolling } from './hooks/useEventPolling';
 import { Navigation, type Page } from './components/Navigation';
 import { Path, topicName, title } from './components/Path';
 import { Layers, LogOut } from './components/Icons';
-import ExercisePanel from './components/ExercisePanel';
+import { Skeleton } from './components/Effects';
 import AnswerForm from './components/AnswerForm';
-import { Library, Progress, Proposal } from './views/SessionWorkspace';
+import { Library, Progress, Proposal, StartCard } from './views/SessionWorkspace';
 import HomeView from './views/HomeView';
 import LoginView from './views/LoginView';
 import RegisterView from './views/RegisterView';
@@ -258,21 +258,24 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
     });
   }
   if (!progress)
-    return (
-      <main className="shell py-10" role="status">
-        {error ? (
-          <>
-            <p>{error}</p>
-            <button className="btn mt-4" onClick={() => void run(load)}>
-              Retry
-            </button>
-          </>
-        ) : (
-          'Loading your exercises…'
-        )}
+    return error ? (
+      <main className="shell py-10" role="alert">
+        <p>{error}</p>
+        <button className="btn mt-4" onClick={() => void run(load)}>
+          Retry
+        </button>
+      </main>
+    ) : (
+      <main>
+        <p className="sr-only" role="status">
+          Loading your exercises…
+        </p>
+        <Skeleton />
       </main>
     );
   const path = { items: scope, done, open: start, busy };
+  // A solved exercise is not worth going back to: offer the next one instead.
+  const resume = active && current && !done.has(current.id) ? current : undefined;
   const proposal = <Proposal proposal={active?.pending_proposal} choose={choose} busy={busy} />;
   const choices =
     alternatives && !active?.pending_proposal && active ? (
@@ -304,7 +307,9 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
                 })
               }
             >
-              Level {e.difficulty} · {title(e)}
+              <span>
+                Level {e.difficulty} · {title(e)}
+              </span>
             </button>
           ))}
           <button
@@ -323,6 +328,9 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
     ) : null;
   return (
     <>
+      <div className="handoff" onAnimationEnd={(ev) => (ev.currentTarget.hidden = true)}>
+        <Skeleton />
+      </div>
       <Navigation
         username={username}
         busy={busy}
@@ -349,14 +357,10 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
               ? 'Exercise ' + String(scope.findIndex((e) => e.id === current.id) + 1).padStart(2, '0')
               : page}
           </div>
-          {active ? (
+          {active && (
             <button className="sub" disabled={busy} onClick={() => end.current?.showModal()}>
               <LogOut className="size-4 max-sm:hidden" />
               End session
-            </button>
-          ) : (
-            <button className="sub text-mint" disabled={busy || !items.length} onClick={() => start()}>
-              Start session
             </button>
           )}
         </div>
@@ -403,11 +407,11 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
           <div hidden={page !== 'Practice'}>
             <div className="columns">
               <div className="min-w-0 pt-1">
-                <ExercisePanel key={current.id} e={current} completed={done.has(current.id)} />
                 <AnswerForm
                   key={active.id + current.id}
                   sessionId={active.id}
                   exercise={current}
+                  completed={done.has(current.id)}
                   busy={busy || page !== 'Practice'}
                   events={poll.events}
                   run={run}
@@ -430,15 +434,25 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
           <>
             {proposal}
             {choices}
-            <Library {...path} items={items} />
+            <Library {...path} items={items}>
+              {/* Not next to a level suggestion or choice: that already is the next step. */}
+              {items.length > 0 && (resume || (!active?.pending_proposal && !choices)) && (
+                <StartCard
+                  resume={resume}
+                  solved={items.every((e) => done.has(e.id))}
+                  busy={busy}
+                  go={() => (resume ? go('Practice') : start())}
+                />
+              )}
+            </Library>
           </>
         )}
         {page === 'Progress' && (
-          <Progress {...path} session={session} events={poll.events}>
+          <Progress {...path} items={items} session={session} events={poll.events}>
             {proposal}
             {choices}
             <button className="btn primary" disabled={busy || !items.length} onClick={() => go('Practice')}>
-              {active ? 'Resume practice' : 'New session'}
+              <span>{active ? 'Resume practice' : 'New session'}</span>
             </button>
           </Progress>
         )}
@@ -457,7 +471,7 @@ function Practice({ username, signOut }: { username: string; signOut: () => Prom
             Keep practising
           </button>
           <button className="btn primary" onClick={finish}>
-            End session
+            <span>End session</span>
           </button>
         </div>
       </dialog>

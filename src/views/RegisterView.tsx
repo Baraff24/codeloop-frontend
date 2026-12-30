@@ -57,8 +57,8 @@ export default function RegisterView() {
                 Follow the link sent to <strong className="font-semibold text-ink">{submittedEmail}</strong> to confirm your email and continue to sign in.
               </p>
             </div>
-            <a href="/login" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-mint px-4 py-2.5 text-sm font-semibold text-[#08231b] hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400">
-              Go to sign in
+            <a href="/login" className="btn primary mt-5">
+              <span>Go to sign in</span>
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
           </section>
@@ -92,10 +92,10 @@ export default function RegisterView() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-mint px-4 py-2.5 text-sm font-semibold text-[#08231b] hover:bg-emerald-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 disabled:opacity-60"
+                className="btn primary w-full"
               >
                 {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-                {isSubmitting ? 'Creating account…' : 'Create account'}
+                <span>{isSubmitting ? 'Creating account…' : 'Create account'}</span>
               </button>
             </form>
           </>

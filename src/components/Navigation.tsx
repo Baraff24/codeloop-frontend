@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Brand } from './PublicHeader';
+import { Odometer } from './Effects';
 import { XP } from './Path';
 import { ChevronDown, Code2, Layers, TrendingUp } from './Icons';
 import { LATENCY_MODES, type LatencyModeKey } from '../types';
@@ -53,13 +54,19 @@ export function Navigation({
           </nav>
           <div className="ml-auto flex items-center gap-3 sm:gap-5">
             <button disabled={busy} onClick={() => go('Progress')}>
-              <XP value={xp} />
+              <XP value={<Odometer value={xp} />} />
             </button>
             <button
               className="sub border-l border-line pl-3 sm:pl-5"
               aria-label="Account options"
               disabled={busy}
-              onClick={() => account.current?.showModal()}
+              onClick={(ev) => {
+                const menu = account.current!;
+                const button = ev.currentTarget.getBoundingClientRect();
+                menu.style.top = `${button.bottom + window.scrollY + 8}px`;
+                menu.style.right = `${document.documentElement.clientWidth - button.right}px`;
+                menu.showModal();
+              }}
             >
               <span className="grid size-9 place-items-center rounded-full border border-mint/30 bg-mint/10 text-xs font-bold text-mint">
                 {username.slice(0, 2).toUpperCase()}
@@ -72,7 +79,8 @@ export function Navigation({
       <dialog
         ref={account}
         aria-label="Account"
-        className="surface m-auto w-[92%] max-w-sm space-y-5 p-6 text-ink"
+        closedby="any"
+        className="menu surface w-72 space-y-5 p-5 text-ink"
       >
         <h2 className="break-all font-semibold">{username}</h2>
         {USE_MOCK && (

@@ -1,7 +1,5 @@
 import React from 'react';
 
-export type InlineCodeVariant = 'neutral' | 'amber' | 'emerald' | 'rose';
-
 export function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -17,25 +15,16 @@ export function generateUuid(): string {
  * Safely renders inline backtick code spans (`code`) as React elements.
  * Never uses dangerouslySetInnerHTML.
  */
-export function renderInlineCode(
-  text: string | null | undefined,
-  variant: InlineCodeVariant = 'neutral'
-): React.ReactNode {
+export function renderInlineCode(text: string | null | undefined): React.ReactNode {
   if (!text) return null;
   const parts = String(text).split(/(`[^`]+`)/g);
-  const codeClasses =
-    variant === 'amber'
-      ? 'font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-950 border border-amber-200/80'
-      : variant === 'emerald'
-        ? 'font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-950 border border-emerald-200/80'
-        : variant === 'rose'
-          ? 'font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-950 border border-rose-200/80'
-          : 'font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-900 border border-zinc-200';
-
   return parts.map((part, idx) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       return (
-        <code key={idx} className={codeClasses}>
+        <code
+          key={idx}
+          className="font-mono text-[0.875em] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-900 border border-zinc-200"
+        >
           {part.slice(1, -1)}
         </code>
       );
@@ -136,31 +125,4 @@ export function highlightPythonLine(line: string): React.ReactNode {
     );
   }
   return tokens;
-}
-
-export function formatDuration(
-  startedAt: string | null | undefined,
-  endedAt?: string | null
-): string {
-  if (!startedAt) return '0s';
-  const start = new Date(startedAt).getTime();
-  const end = endedAt ? new Date(endedAt).getTime() : Date.now();
-  const totalSeconds = Math.max(0, Math.round((end - start) / 1000));
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  if (mins === 0) return `${secs}s`;
-  return `${mins}m ${secs}s`;
-}
-
-export function formatTime(isoString: string | null | undefined): string {
-  if (!isoString) return '';
-  try {
-    return new Date(isoString).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  } catch {
-    return isoString;
-  }
 }

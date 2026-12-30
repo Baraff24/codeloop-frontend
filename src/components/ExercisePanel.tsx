@@ -1,8 +1,20 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { highlightPythonLine, renderInlineCode } from '../utils/codeFormat';
 import { Kind, Level, title, XP } from './Path';
 import type { Exercise } from '../types';
-export default function ExercisePanel({ e, completed }: { e: Exercise; completed: boolean }) {
+/** Exactly one blank: its answer is typed inside the code. */
+export const hasGap = (e: Exercise) =>
+  e.kind === 'GUIDED_COMPLETION' && e.code_snippet?.split('___').length === 2;
+
+export default function ExercisePanel({
+  e,
+  completed,
+  gap,
+}: {
+  e: Exercise;
+  completed: boolean;
+  gap?: ReactNode;
+}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState('');
   async function copy() {
@@ -13,7 +25,7 @@ export default function ExercisePanel({ e, completed }: { e: Exercise; completed
       setMessage('Select the code to copy it.');
     }
   }
-  const code = (
+  const code = (field?: ReactNode) => (
     <pre className="overflow-auto py-5 pr-5 font-mono leading-[1.85]" tabIndex={0}>
       <code>
         {e.code_snippet?.split('\n').map((line, i) => (
@@ -24,7 +36,15 @@ export default function ExercisePanel({ e, completed }: { e: Exercise; completed
             >
               {i + 1}
             </span>
-            <span>{highlightPythonLine(line)}</span>
+            {field && line.includes('___') ? (
+              <span>
+                {highlightPythonLine(line.split('___')[0])}
+                {field}
+                {highlightPythonLine(line.split('___')[1])}
+              </span>
+            ) : (
+              <span>{highlightPythonLine(line)}</span>
+            )}
           </span>
         ))}
       </code>
@@ -85,7 +105,7 @@ export default function ExercisePanel({ e, completed }: { e: Exercise; completed
               </svg>
             </button>
           </div>
-          <div className="text-sm sm:text-[17px]">{code}</div>
+          <div className="text-sm sm:text-[17px]">{code(gap)}</div>
           <dialog
             ref={modal}
             aria-label="Enlarged code"
@@ -97,7 +117,7 @@ export default function ExercisePanel({ e, completed }: { e: Exercise; completed
                 Close
               </button>
             </div>
-            {code}
+            {code()}
           </dialog>
         </div>
       )}

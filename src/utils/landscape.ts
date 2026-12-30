@@ -1,3 +1,15 @@
+// Pixel positions of the stars on the 204 x 80 canvas, in the order they light up.
+export const STARS = [
+  [15, 14],
+  [43, 23],
+  [66, 10],
+  [91, 17],
+  [118, 9],
+  [132, 25],
+  [173, 13],
+  [194, 7],
+];
+
 // Each completed exercise lights a star over the mountain trail.
 export function landscape(canvas: HTMLCanvasElement, count: number) {
   const w = 204,
@@ -43,16 +55,7 @@ export function landscape(canvas: HTMLCanvasElement, count: number) {
               : '#e5fff2',
         );
     }
-  for (const [i, [x, y]] of [
-    [15, 14],
-    [43, 23],
-    [66, 10],
-    [91, 17],
-    [118, 9],
-    [132, 25],
-    [173, 13],
-    [194, 7],
-  ].entries()) {
+  for (const [i, [x, y]] of STARS.entries()) {
     const c = i < count ? '#8bffdf' : '#8e9aca';
     rect(x - 1, y, 3, 1, c);
     rect(x, y - 2, 1, 5, c);
