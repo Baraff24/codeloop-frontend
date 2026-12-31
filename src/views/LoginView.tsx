@@ -130,6 +130,12 @@ export default function LoginView({ onAuthenticated }: LoginViewProps) {
                 />
               </div>
 
+              {!USE_MOCK && (
+                <a href="/forgot-password" className="block text-right text-sm font-medium text-mint hover:underline">
+                  Forgot your password?
+                </a>
+              )}
+
               {error && (
                 <div
                   role="alert"
