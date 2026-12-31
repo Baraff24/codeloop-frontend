@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getExercises, getMe, login, logout, submitAttempt } from './api.ts';
+import { getExercises, getMe, login, logout, requestPasswordReset, submitAttempt } from './api.ts';
 
 const user = { id: '1', username: 'student', email: 'student@example.test' };
 const { id, ...userDetails } = user;
@@ -162,4 +162,19 @@ test('targeted sessions, excluded exercise and explicit choice use the Django co
   } finally {
     await logout();
   }
+});
+
+test('requests a password reset with only the email and no bearer token', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => json({ detail: 'Sent' }));
+  await requestPasswordReset(' student@example.test ');
+  const [url, options] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url, '/api/v1/auth/password-reset/');
+  assert.equal(options?.method, 'POST');
+  assert.equal(new Headers(options?.headers).get('Authorization'), null);
+  assert.deepEqual(JSON.parse(String(options?.body)), { email: user.email });
+});
+
+test('rejects a failed password reset request', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => json({ detail: 'Too many requests' }, 429));
+  await assert.rejects(requestPasswordReset(user.email), /Too many requests/);
 });

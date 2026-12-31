@@ -268,6 +268,10 @@ function toAuthResponse({ user }: BrowserTokens): AuthResponse {
   return { user: { ...details, id: String(pk) }, profile: null };
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  await request('/auth/password-reset/', { method: 'POST', body: { email: email.trim() } });
+}
+
 export async function register({
   username,
   email,
