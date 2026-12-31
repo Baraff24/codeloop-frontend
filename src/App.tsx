@@ -32,6 +32,7 @@ import { Skeleton } from './components/Effects';
 import AnswerForm from './components/AnswerForm';
 import { Library, Progress, Proposal, StartCard } from './views/SessionWorkspace';
 import HomeView from './views/HomeView';
+import ForgotPasswordView from './views/ForgotPasswordView';
 import LoginView from './views/LoginView';
 import RegisterView from './views/RegisterView';
 import EmailConfirmationView from './views/EmailConfirmationView';
@@ -41,6 +42,7 @@ export default function App() {
   const auto = USE_MOCK && new URLSearchParams(location.search).get('autostart') === '1';
   if (path === '/email-confirmation/confirmed') return <EmailConfirmationView confirmed />;
   if (path === '/email-confirmation/invalid') return <EmailConfirmationView confirmed={false} />;
+  if (path === '/forgot-password' && !USE_MOCK) return <ForgotPasswordView />;
   if (path === '/register' && !USE_MOCK) return <RegisterView />;
   if (path === '/app' || path === '/login' || auto) return <Account auto={auto} />;
   return <HomeView demo={USE_MOCK} />;
