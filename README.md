@@ -37,3 +37,7 @@ The Tailwind theme covers authentication, practice, the library and progress. Se
 Run npm test for API and simulator checks. Run npm run build for a production bundle. The simulator is excluded from production even if a development env file enables it.
 
 The test fixture in src/services/catalog.demo.json comes from a seeded Django database via python app/manage.py export_demo. Regenerate it only from the public demo seed, never from learner records. Use the matching backend branch and its migrations before switching off the simulator.
+
+## Vercel deployment
+
+The Vercel project tracks the `main` branch for production deployments. Check the Vercel Deployments dashboard after pushing to confirm that the commit was built.
